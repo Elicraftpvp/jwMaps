@@ -1,9 +1,9 @@
 <?php
 // site/backend/conexao.php
-$host = 'localhost';
-$dbname = 'jw_mapas';
-$user = 'root';
-$pass = '';
+$host = getenv('DB_HOST') ?: 'localhost';
+$dbname = getenv('DB_NAME') ?: 'jw_mapas';
+$user = getenv('DB_USER') ?: 'root';
+$pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
 $charset = 'utf8mb4';
 
 $options = [

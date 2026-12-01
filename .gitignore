@@ -5,3 +5,4 @@ pdfs/
 site/backend/jw_mapas_estrutura.sql
 *test*
 *.agents/*
+.md
