@@ -109,13 +109,14 @@ try {
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <base href="<?php echo $baseUrl; ?>site/backend/">
     <title>Compartilhamento - <?php echo htmlspecialchars($mapa['identificador']); ?></title>
     <link rel="icon" type="image/png" href="../images/map.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
+        html, body { touch-action: manipulation; }
         body { padding: 15px; background-color: #f8f9fa; }
         .share-banner { background: rgba(56, 137, 253, 0.1); color: #FFA000; padding: 12px; border-radius: 8px; margin-bottom: 20px; border: 1px solid rgba(56, 137, 253, 0.3); font-weight: 600; text-align: center; }
         .card-header-group { background-color: #4190be !important; border-color: #4190be !important; }
@@ -134,13 +135,13 @@ try {
         .btn-obs-toggle:hover { background: #e9ecef; }
         .obs-content { display: none; padding: 12px 15px; background: white; border: 1px solid #dee2e6; border-top: none; border-radius: 0 0 8px 8px; font-size: 0.95rem; line-height: 1.4; color: #333; }
         .btn-obs-toggle.active { border-radius: 8px 8px 0 0; background: #e9ecef; }
-        .obs-content h1, .obs-content h2, .obs-content h3 { font-weight: 700; margin-top: 10px; margin-bottom: 4px; color: #212529; }
-        .obs-content h1:first-child, .obs-content h2:first-child, .obs-content h3:first-child { margin-top: 0; }
-        .obs-content h1 { font-size: 1.15rem; }
-        .obs-content h2 { font-size: 1.05rem; }
-        .obs-content h3 { font-size: 0.95rem; }
-        .obs-content ul { padding-left: 20px; margin-top: 2px; margin-bottom: 8px; }
-        .obs-content li { margin-bottom: 3px; }
+        .obs-content h1, .obs-content h2, .obs-content h3 { font-weight: 700; margin-bottom: 8px; color: #212529; }
+        .obs-content h1 { font-size: 1.25rem; }
+        .obs-content h2 { font-size: 1.15rem; }
+        .obs-content h3 { font-size: 1.05rem; }
+        .obs-content ul { list-style: none; padding-left: 0; margin-bottom: 0; }
+        .obs-content li { position: relative; padding-left: 22px; margin-bottom: 4px; }
+        .obs-content li::before { content: "•"; position: absolute; left: 6px; color: #212529; }
         .obs-content li:last-child { margin-bottom: 0; }
     </style>
 </head>
@@ -218,7 +219,7 @@ try {
                     <h5 class="modal-title"><?php echo htmlspecialchars($mapa['identificador']); ?></h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body p-0 d-flex justify-content-center align-items-center"><img src="<?php echo $url_jpg; ?>" style="max-width:100%; max-height:100%;"></div>
+                <div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" id="modal-viewer-body" style="height: 100vh;"><img src="<?php echo $url_jpg; ?>" style="max-width:100%; max-height:100%; object-fit:contain;"></div>
             </div>
         </div>
     </div>
@@ -226,57 +227,50 @@ try {
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-            // Função para parsear a observação/notas
+            // Função para parsear a observação
             window.parseObs = (text) => {
-                if (!text) return '';
                 let html = text;
+                html = html.replace(/^h1\s+(.*)$/gim, '<h1>$1</h1>');
+                html = html.replace(/^h2\s+(.*)$/gim, '<h2>$1</h2>');
+                html = html.replace(/^h3\s+(.*)$/gim, '<h3>$1</h3>');
                 
                 // Convert <"Name"="URL"> or <Name="URL"> to hyperlink
                 html = html.replace(/<"([^\"<>]+)"="([^\"<>]+)">/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
                 html = html.replace(/<([^=<>\"]+)="([^\"<>]+)">/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
                 
-                let lines = html.split(/\r?\n/);
+                let lines = html.split('\n');
                 let inList = false;
-                let result = [];
+                let out = '';
                 
                 lines.forEach(line => {
                     let trimmed = line.trim();
-                    if (/^h1\s+/i.test(trimmed)) {
-                        if (inList) { result.push('</ul>'); inList = false; }
-                        result.push(`<h1>${trimmed.replace(/^h1\s+/i, '')}</h1>`);
-                    } else if (/^h2\s+/i.test(trimmed)) {
-                        if (inList) { result.push('</ul>'); inList = false; }
-                        result.push(`<h2>${trimmed.replace(/^h2\s+/i, '')}</h2>`);
-                    } else if (/^h3\s+/i.test(trimmed)) {
-                        if (inList) { result.push('</ul>'); inList = false; }
-                        result.push(`<h3>${trimmed.replace(/^h3\s+/i, '')}</h3>`);
-                    } else if (trimmed.startsWith('-')) {
-                        if (!inList) { result.push('<ul>'); inList = true; }
-                        result.push(`<li>${trimmed.substring(1).trim()}</li>`);
+                    if (trimmed.startsWith('-')) {
+                        if (!inList) {
+                            out += '<ul>';
+                            inList = true;
+                        }
+                        out += `<li>${trimmed.substring(1).trim()}</li>`;
                     } else {
-                        if (inList) { result.push('</ul>'); inList = false; }
-                        result.push(trimmed);
+                        if (inList) {
+                            out += '</ul>';
+                            inList = false;
+                        }
+                        
+                        if (trimmed.startsWith('<h1') || trimmed.startsWith('<h2') || trimmed.startsWith('<h3')) {
+                            out += trimmed;
+                        } else if (trimmed === '') {
+                            if (out !== '' && !out.endsWith('>') && !out.endsWith('<br>')) {
+                                out += '<br>';
+                            }
+                        } else {
+                            if (out !== '' && !out.endsWith('>') && !out.endsWith('<br>')) {
+                                out += '<br>';
+                            }
+                            out += line;
+                        }
                     }
                 });
-                if (inList) { result.push('</ul>'); }
-                
-                let out = '';
-                for (let i = 0; i < result.length; i++) {
-                    let curr = result[i];
-                    if (!curr && curr !== '0') continue;
-                    let isBlock = /^\s*<(h[1-3]|ul|ol|li|\/ul|\/ol|\/li)/i.test(curr);
-                    let prev = i > 0 ? result[i - 1] : null;
-                    let prevIsBlock = prev && /^\s*<(h[1-3]|ul|ol|li|\/ul|\/ol|\/li)/i.test(prev);
-                    
-                    if (i === 0 || !out) {
-                        out += curr;
-                    } else if (isBlock || prevIsBlock) {
-                        out += curr;
-                    } else {
-                        out += '<br>' + curr;
-                    }
-                }
-                
+                if (inList) out += '</ul>';
                 return out;
             };
 
@@ -397,7 +391,13 @@ try {
             });
             document.querySelectorAll('.btn-inc').forEach(b => b.onclick = () => { const i = b.parentElement.querySelector('input'); i.value = (parseInt(i.value)||0)+1; i.dispatchEvent(new Event('input')); });
             document.querySelectorAll('.btn-dec').forEach(b => b.onclick = () => { const i = b.parentElement.querySelector('input'); if(parseInt(i.value)>0){ i.value = parseInt(i.value)-1; i.dispatchEvent(new Event('input')); } });
+
+            const modalZoomViewer = new ImageZoomViewer('#modal-viewer-body');
+            const pdfModalEl = document.getElementById('pdfModal');
+            pdfModalEl.addEventListener('show.bs.modal', () => modalZoomViewer.reset(false));
+            pdfModalEl.addEventListener('hidden.bs.modal', () => modalZoomViewer.reset(false));
         });
     </script>
+    <script src="../script/image_zoom.js"></script>
 </body>
 </html>

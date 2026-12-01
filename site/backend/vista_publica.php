@@ -414,7 +414,7 @@ try {
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <base href="<?php echo $baseUrl; ?>site/backend/">
     <title>Mapas de <?php echo htmlspecialchars($user['nome']); ?></title>
     
@@ -475,7 +475,7 @@ try {
         .btn-close-custom { background: none; border: none; color: white; font-size: 1.5rem; opacity: 0.9; transition: transform 0.2s; }
         .btn-close-custom:hover { opacity: 1; transform: scale(1.1); color: #fff; }
         @media (max-width: 480px) {
-            body { padding: 10px; zoom: 1 !important; }
+            body { padding: 10px; }
             .card-title { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; }
             .map-name { font-size: 0.95rem; white-space: normal; line-height: 1.2; margin-right: 5px; }
             .group-tag { font-size: 0.6rem !important; max-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -563,7 +563,7 @@ try {
                     <h5 class="modal-title" id="pdfModalTitle">Visualizador</h5>
                     <button type="button" class="btn-close-custom" data-bs-dismiss="modal" aria-label="Close"><i class="fas fa-times"></i></button>
                 </div>
-                <div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" style="height: 100vh;"><img id="modal-img" src="" style="max-width:100%; max-height:100%; object-fit:contain;"></div>
+                <div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" id="modal-viewer-body" style="height: 100vh;"><img id="modal-img" src="" style="max-width:100%; max-height:100%; object-fit:contain;"></div>
             </div>
         </div>
     </div>
@@ -1021,8 +1021,14 @@ try {
         initMapListeners();
         startPolling();
 
+        const modalZoomViewer = new ImageZoomViewer('#modal-viewer-body');
+        const pdfModalEl = document.getElementById('pdfModal');
+        pdfModalEl.addEventListener('show.bs.modal', () => modalZoomViewer.reset(false));
+        pdfModalEl.addEventListener('hidden.bs.modal', () => modalZoomViewer.reset(false));
+
         });
 
     </script>
+    <script src="../script/image_zoom.js"></script>
 </body>
 </html>

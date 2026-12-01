@@ -86,6 +86,7 @@ try {
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="../style/css.css">
     <style>
+        html, body { touch-action: manipulation; }
         body { padding: 15px; background-color: #f8f9fa; }
         .masonry-layout { column-count: 1; column-gap: 1.5rem; }
         @media (min-width: 768px) { .masonry-layout { column-count: 2; } }
@@ -144,14 +145,20 @@ try {
     </div>
 
     <div class="modal fade" id="pdfModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-fullscreen"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Visualizador</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0 d-flex justify-content-center bg-black"><img id="modal-img" src="" style="max-width:100%; object-fit:contain;"></div></div></div>
+        <div class="modal-dialog modal-fullscreen"><div class="modal-content bg-black"><div class="modal-header bg-dark text-white border-0"><h5 class="modal-title" id="pdfModalTitle">Visualizador</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" id="modal-viewer-body" style="height: 100vh;"><img id="modal-img" src="" style="max-width:100%; max-height:100%; object-fit:contain;"></div></div></div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="../script/image_zoom.js"></script>
     <script>
-        document.getElementById('pdfModal').addEventListener('show.bs.modal', (e) => {
+        const modalZoomViewer = new ImageZoomViewer('#modal-viewer-body');
+        const pdfModalEl = document.getElementById('pdfModal');
+        pdfModalEl.addEventListener('show.bs.modal', (e) => {
+            modalZoomViewer.reset(false);
             document.getElementById('modal-img').src = e.relatedTarget.getAttribute('data-img-src');
+            document.getElementById('pdfModalTitle').textContent = e.relatedTarget.getAttribute('data-pdf-title') || 'Visualizador';
         });
+        pdfModalEl.addEventListener('hidden.bs.modal', () => modalZoomViewer.reset(false));
     </script>
 </body>
 </html>

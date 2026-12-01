@@ -109,21 +109,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const sidebarMobileElement = document.getElementById('sidebarMobile');
     const sidebarMobileInstance = bootstrap.Offcanvas.getInstance(sidebarMobileElement) || new bootstrap.Offcanvas(sidebarMobileElement);
 
+    const STORAGE_PAGE_KEY = 'jwmaps_active_page';
+    const STORAGE_CONTROLE_TAB_KEY = 'jwmaps_controle_tab';
+
+    const saveActivePage = (href) => {
+        if (!href) return;
+        sessionStorage.setItem(STORAGE_PAGE_KEY, href);
+        if (window.location.hash !== '#' + encodeURIComponent(href)) {
+            history.replaceState(null, '', '#' + encodeURIComponent(href));
+        }
+    };
+
+    const setActiveMenuLink = (href) => {
+        allNavLinks.forEach(l => l.classList.remove('active'));
+        document.querySelectorAll(`.nav-link[href="${href}"]`).forEach(matchingLink => matchingLink.classList.add('active'));
+    };
+
     allNavLinks.forEach(link => {
         link.addEventListener('click', function (e) {
             if (this.id === 'logout-btn') {
                 e.preventDefault();
                 sessionStorage.removeItem('user');
+                sessionStorage.removeItem(STORAGE_PAGE_KEY);
+                sessionStorage.removeItem(STORAGE_CONTROLE_TAB_KEY);
                 window.location.href = '/login';
                 return;
             }
             if (this.getAttribute('target') === 'contentFrame') {
-                // Remove 'active' de todos
-                allNavLinks.forEach(l => l.classList.remove('active'));
-
-                // Adiciona 'active' no link clicado (tanto no desktop quanto no mobile)
                 const href = this.getAttribute('href');
-                document.querySelectorAll(`.nav-link[href="${href}"]`).forEach(matchingLink => matchingLink.classList.add('active'));
+                setActiveMenuLink(href);
+                saveActivePage(href);
 
                 // Fecha o menu mobile se estiver aberto
                 if (sidebarMobileInstance && window.getComputedStyle(sidebarMobileElement).visibility === 'visible') {
@@ -133,9 +148,42 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Inicia o iframe com a página do dashboard por padrão
+    // Restaura rota salva (hash ou sessionStorage) validada pelas permissões do usuário
     const contentFrame = document.getElementById('contentFrame');
     if (contentFrame && hasAccess) {
-        contentFrame.src = "pages/dashboard.html";
+        const allowedHrefs = menuItems.map(item => item.href);
+        let candidatePage = null;
+
+        if (window.location.hash && window.location.hash.length > 1) {
+            try {
+                candidatePage = decodeURIComponent(window.location.hash.slice(1));
+            } catch (_) {
+                candidatePage = null;
+            }
+        }
+        if (!candidatePage || !allowedHrefs.includes(candidatePage)) {
+            candidatePage = sessionStorage.getItem(STORAGE_PAGE_KEY);
+        }
+
+        const initialPage = (candidatePage && allowedHrefs.includes(candidatePage))
+            ? candidatePage
+            : 'pages/dashboard.html';
+
+        setActiveMenuLink(initialPage);
+        saveActivePage(initialPage);
+        contentFrame.src = initialPage;
+
+        contentFrame.addEventListener('load', () => {
+            try {
+                const framePath = contentFrame.contentWindow.location.pathname;
+                const matched = allowedHrefs.find(href => framePath.endsWith('/' + href) || framePath.endsWith(href));
+                if (matched) {
+                    setActiveMenuLink(matched);
+                    saveActivePage(matched);
+                }
+            } catch (_) {
+                // Ignora caso o iframe navegue para origem externa
+            }
+        });
     }
 });

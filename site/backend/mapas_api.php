@@ -8,6 +8,7 @@ error_reporting(E_ALL);
 
 header('Content-Type: application/json');
 require_once 'conexao.php';
+require_once __DIR__ . '/historico_helper.php';
 
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS");
@@ -26,6 +27,12 @@ $recurso = $_GET['recurso'] ?? null;
 try {
     switch ($method) {
         case 'GET':
+            try {
+                require_once __DIR__ . '/planejamento_helper.php';
+                executarPlanejamentosPendentes($pdo);
+            } catch (Exception $e) {
+                // Fallback silencioso
+            }
             handle_get($pdo, $id, $recurso);
             break;
         case 'POST':
@@ -170,29 +177,17 @@ function handle_post_unified($pdo) {
                 $stmt_check->execute([$data['mapa_id']]);
                 $mapa_atual = $stmt_check->fetch(PDO::FETCH_ASSOC);
 
-                // Lógica de Histórico: Apenas salva se havia um DIRIGENTE ou GRUPO anterior responsável
-                // Se estava com grupo e vai para outro, não gera histórico pessoal
+                $historicoRegistrado = false;
                 if ($mapa_atual && (!empty($mapa_atual['dirigente_id']) || !empty($mapa_atual['grupo_id'])) && ($mapa_atual['dirigente_id'] != ($data['dirigente_id'] ?? null) || $mapa_atual['grupo_id'] != ($data['grupo_id'] ?? null))) {
-                    $stmt_quadras = $pdo->prepare("SELECT numero, pessoas_faladas FROM quadras WHERE mapa_id = ?");
-                    $stmt_quadras->execute([$data['mapa_id']]);
-                    $quadras_data = $stmt_quadras->fetchAll(PDO::FETCH_ASSOC);
-                    $dados_quadras_json = json_encode($quadras_data);
-                    
-                    $total_faladas_historico = 0;
-                    $data_devolucao_hist = date('Y-m-d');
-
-                    $sql_hist = "INSERT INTO historico_mapas 
-                                (mapa_id, dirigente_id, grupo_id, data_entrega, data_devolucao, pessoas_faladas_total, dados_quadras) 
-                                VALUES (?, ?, ?, ?, ?, ?, ?)";
-                    
-                    $pdo->prepare($sql_hist)->execute([
-                        $data['mapa_id'], 
-                        $mapa_atual['dirigente_id'], 
-                        $mapa_atual['grupo_id'],
-                        $mapa_atual['data_entrega'], 
-                        $data_devolucao_hist,        
-                        $total_faladas_historico,    
-                        $dados_quadras_json
+                    $historicoRegistrado = finalizarPosseMapa($pdo, [
+                        'tabela_historico' => 'historico_mapas',
+                        'tabela_itens' => 'quadras',
+                        'coluna_dados' => 'dados_quadras',
+                        'mapa_id' => $data['mapa_id'],
+                        'mapa_atual' => $mapa_atual,
+                        'data_encerramento' => date('Y-m-d'),
+                        'zerar_sempre' => false,
+                        'zerar_se_gravou' => true
                     ]);
                 }
 
@@ -205,7 +200,7 @@ function handle_post_unified($pdo) {
                 $pdo->prepare($sql_update)->execute([$novoDirigenteId, $novoGrupoId, $data['data_entrega'], $data['mapa_id']]);
                 
                 $pdo->commit();
-                echo json_encode(['message' => 'Mapa transferido com sucesso!']);
+                echo json_encode(['message' => 'Mapa transferido com sucesso!', 'historico_registrado' => $historicoRegistrado]);
                 break;
 
             case 'resgatar':
@@ -217,26 +212,21 @@ function handle_post_unified($pdo) {
                 $stmt_mapa->execute([$data['mapa_id']]);
                 $mapa_atual = $stmt_mapa->fetch(PDO::FETCH_ASSOC);
 
-                if ($mapa_atual && (!empty($mapa_atual['dirigente_id']) || !empty($mapa_atual['grupo_id']))) {
-                    $stmt_quadras = $pdo->prepare("SELECT numero, pessoas_faladas FROM quadras WHERE mapa_id = ?");
-                    $stmt_quadras->execute([$data['mapa_id']]);
-                    $quadras_data = $stmt_quadras->fetchAll(PDO::FETCH_ASSOC);
-                    
-                    $total_faladas = array_sum(array_column($quadras_data, 'pessoas_faladas'));
-                    $dados_quadras_json = json_encode($quadras_data);
-                    
-                    $data_devolucao_hoje = date('Y-m-d');
-                    
-                    $sql_hist = "INSERT INTO historico_mapas (mapa_id, dirigente_id, grupo_id, data_entrega, data_devolucao, pessoas_faladas_total, dados_quadras) VALUES (?, ?, ?, ?, ?, ?, ?)";
-                    $pdo->prepare($sql_hist)->execute([$data['mapa_id'], $mapa_atual['dirigente_id'], $mapa_atual['grupo_id'], $mapa_atual['data_entrega'], $data_devolucao_hoje, $total_faladas, $dados_quadras_json]);
-                }
+                $historicoRegistrado = finalizarPosseMapa($pdo, [
+                    'tabela_historico' => 'historico_mapas',
+                    'tabela_itens' => 'quadras',
+                    'coluna_dados' => 'dados_quadras',
+                    'mapa_id' => $data['mapa_id'],
+                    'mapa_atual' => $mapa_atual,
+                    'data_encerramento' => date('Y-m-d'),
+                    'zerar_sempre' => true
+                ]);
 
-                // Reseta dirigente, grupo e quadras
+                // Reseta dirigente e grupo
                 $pdo->prepare("UPDATE mapas SET dirigente_id = NULL, grupo_id = NULL, data_entrega = NULL, data_devolucao = NULL WHERE id = ?")->execute([$data['mapa_id']]);
-                $pdo->prepare("UPDATE quadras SET pessoas_faladas = 0 WHERE mapa_id = ?")->execute([$data['mapa_id']]);
                 
                 $pdo->commit();
-                echo json_encode(['message' => 'Mapa devolvido e contabilizado.']);
+                echo json_encode(['message' => 'Mapa devolvido e contabilizado.', 'historico_registrado' => $historicoRegistrado]);
                 break;
 
             case 'devolver':
@@ -249,25 +239,21 @@ function handle_post_unified($pdo) {
                 
                 if (!$mapa_atual) throw new Exception("Mapa não encontrado.");
                 
-                $stmt_quadras = $pdo->prepare("SELECT numero, pessoas_faladas FROM quadras WHERE mapa_id = ?");
-                $stmt_quadras->execute([$data['mapa_id']]);
-                $quadras_data = $stmt_quadras->fetchAll(PDO::FETCH_ASSOC);
-                
-                $total_faladas = array_sum(array_column($quadras_data, 'pessoas_faladas'));
-                $dados_quadras_json = json_encode($quadras_data);
-                
-                // Se houver dirigente ou grupo associado, registra no histórico
-                if (!empty($mapa_atual['dirigente_id']) || !empty($mapa_atual['grupo_id'])) {
-                    $sql_hist = "INSERT INTO historico_mapas (mapa_id, dirigente_id, grupo_id, data_entrega, data_devolucao, pessoas_faladas_total, dados_quadras) VALUES (?, ?, ?, ?, ?, ?, ?)";
-                    $pdo->prepare($sql_hist)->execute([$data['mapa_id'], $mapa_atual['dirigente_id'], $mapa_atual['grupo_id'], $mapa_atual['data_entrega'], $data['data_devolucao'], $total_faladas, $dados_quadras_json]);
-                }
+                $historicoRegistrado = finalizarPosseMapa($pdo, [
+                    'tabela_historico' => 'historico_mapas',
+                    'tabela_itens' => 'quadras',
+                    'coluna_dados' => 'dados_quadras',
+                    'mapa_id' => $data['mapa_id'],
+                    'mapa_atual' => $mapa_atual,
+                    'data_encerramento' => $data['data_devolucao'],
+                    'zerar_sempre' => true
+                ]);
                 
                 // Reseta vínculo com dirigente e grupo ao finalizar
                 $pdo->prepare("UPDATE mapas SET dirigente_id = NULL, grupo_id = NULL, data_entrega = NULL, data_devolucao = NULL WHERE id = ?")->execute([$data['mapa_id']]);
-                $pdo->prepare("UPDATE quadras SET pessoas_faladas = 0 WHERE mapa_id = ?")->execute([$data['mapa_id']]);
                 
                 $pdo->commit();
-                echo json_encode(['message' => 'Mapa devolvido e contabilizado com sucesso!']);
+                echo json_encode(['message' => 'Mapa devolvido e contabilizado com sucesso!', 'historico_registrado' => $historicoRegistrado]);
                 break;
             
             case 'update_quadra':

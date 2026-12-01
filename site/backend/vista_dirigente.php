@@ -437,7 +437,8 @@ try {
         .quadra-item:last-child { border-bottom: none; }
         .no-spinners::-webkit-outer-spin-button, .no-spinners::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .no-spinners { -moz-appearance: textfield; }
-        .quadra-input, .bloco-input { padding: 0; background-color: #fff !important; }
+        .quadra-input, .bloco-input { padding: 0; background-color: #fff !important; font-size: 16px !important; }
+        .btn-increment, .btn-decrement, .btn-increment-bloco, .btn-decrement-bloco { touch-action: manipulation; }
         .card-header-group { background-color: #4190be !important; border-color: #4190be !important; }
         .btn-group-color { background-color: #4190be !important; border-color: #4190be !important; color: white !important; }
         .btn-group-color:hover { background-color: #357a9e !important; border-color: #357a9e !important; }
@@ -561,8 +562,10 @@ try {
                     <h5 class="modal-title" id="pdfModalTitle">Visualizador</h5>
                     <button type="button" class="btn-close-custom" data-bs-dismiss="modal" aria-label="Close"><i class="fas fa-times"></i></button>
                 </div>
-                <div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" id="modal-viewer-body">
-                    <!-- Conteúdo dinâmico (imagem ou iframe) -->
+                <div class="modal-body p-0 d-flex justify-content-center align-items-center bg-black" id="modal-viewer-body" style="height: 100vh;">
+                    <div id="modal-viewer-stage" class="w-100 h-100 d-flex justify-content-center align-items-center">
+                        <!-- Conteúdo dinâmico (imagem ou iframe) -->
+                    </div>
                 </div>
             </div>
         </div>
@@ -832,18 +835,25 @@ try {
             document.querySelectorAll('.form-devolver-predio').forEach(f => f.onsubmit = (e) => handleDevolver(e, true));
 
             // --- MODAL VIEWER ---
-            document.getElementById('pdfModal').addEventListener('show.bs.modal', (e) => { 
+            const modalZoomViewer = new ImageZoomViewer('#modal-viewer-body');
+            const pdfModalEl = document.getElementById('pdfModal');
+            pdfModalEl.addEventListener('show.bs.modal', (e) => { 
                 const btn = e.relatedTarget; 
-                const body = document.getElementById('modal-viewer-body');
-                body.innerHTML = '';
+                const stage = document.getElementById('modal-viewer-stage');
+                stage.innerHTML = '';
+                modalZoomViewer.reset(false);
                 if (btn.dataset.imgSrc) {
-                    body.innerHTML = `<img src="${btn.dataset.imgSrc}" style="max-width:100%; max-height:100%; object-fit:contain;">`;
+                    stage.innerHTML = `<img src="${btn.dataset.imgSrc}" style="max-width:100%; max-height:100%; object-fit:contain;">`;
+                    modalZoomViewer.setControlsVisible(true);
                 } else if (btn.dataset.pdfSrc) {
-                    body.innerHTML = `<iframe src="${btn.dataset.pdfSrc}" style="width:100%;height:100%;border:none;"></iframe>`;
+                    stage.innerHTML = `<iframe src="${btn.dataset.pdfSrc}" style="width:100%;height:100%;border:none;"></iframe>`;
+                    modalZoomViewer.setControlsVisible(false);
                 }
                 document.getElementById('pdfModalTitle').textContent = btn.dataset.pdfTitle || 'Visualizador'; 
             });
+            pdfModalEl.addEventListener('hidden.bs.modal', () => modalZoomViewer.reset(false));
         });
     </script>
+    <script src="../script/image_zoom.js"></script>
 </body>
 </html>

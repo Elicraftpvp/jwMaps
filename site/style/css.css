@@ -147,6 +147,8 @@ body {
     border-bottom: 2px solid #dee2e6;
     background-color: #ffffff;
     padding: 0 1rem;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
 }
 
 /* Estilo para cada link (aba) */
@@ -155,8 +157,9 @@ body {
     border-bottom: 3px solid transparent;
     color: var(--secondary-color);
     font-weight: 500;
-    padding: 1rem 1.25rem;
+    padding: 0.9rem 1.1rem;
     margin-bottom: -2px;
+    white-space: nowrap;
     transition: all 0.2s ease-in-out;
 }
 
@@ -166,12 +169,33 @@ body {
     border-bottom-color: #e9ecef;
 }
 
-/* Estilo para a aba ATIVA */
+/* Estilo para a aba ATIVA (Mapas - padrão verde) */
 .nav-tabs-custom .nav-link.active {
     color: var(--primary-color);
     background-color: transparent;
     border-bottom-color: var(--primary-color);
     font-weight: 600;
+}
+
+/* Diferenciação cromática para Prédios (#E91E63) e Carrinho (#4190be) */
+.nav-tabs-custom .nav-link.nav-link-predio.active {
+    color: #E91E63;
+    border-bottom-color: #E91E63;
+}
+
+.nav-tabs-custom .nav-link.nav-link-carrinho.active {
+    color: #4190be;
+    border-bottom-color: #4190be;
+}
+
+/* Divisor visual discreto entre grupos de abas */
+.nav-tabs-custom .nav-tabs-divider {
+    align-self: center;
+    width: 1px;
+    height: 24px;
+    background-color: #dee2e6;
+    margin: 0 0.5rem;
+    flex-shrink: 0;
 }
 
 /* ================================================================== */

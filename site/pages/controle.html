@@ -18,15 +18,11 @@
         === Removidas as classes: "flex-nowrap" e "overflow-auto" ==
         ============================================================
     -->
-    <ul class="nav nav-tabs nav-tabs-custom" id="controleTabs" role="tablist">
+    <ul class="nav nav-tabs nav-tabs-custom flex-nowrap overflow-x-auto" id="controleTabs" role="tablist">
+        <!-- Grupo: Mapas -->
         <li class="nav-item" role="presentation">
             <a class="nav-link" id="historico-mapas-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="historico-mapas" aria-selected="true" onclick="loadPage('controle/historico_mapas.html', this)">
                 <i class="fas fa-history me-2"></i> Histórico de Mapas
-            </a>
-        </li>
-        <li class="nav-item" role="presentation">
-            <a class="nav-link" id="historico-mapas-predio-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="historico-mapas-predio" aria-selected="false" onclick="loadPage('controle/historico_mapas_predio.html', this)">
-                <i class="fas fa-building me-2"></i> Histórico Prédios
             </a>
         </li>
         <li class="nav-item" role="presentation">
@@ -35,17 +31,40 @@
             </a>
         </li>
         <li class="nav-item" role="presentation">
-            <a class="nav-link" id="planilha-mapas-predio-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="planilha-mapas-predio" aria-selected="false" onclick="loadPage('controle/planilha_mapas_predio.html', this)">
-                <i class="fas fa-tasks me-2"></i> Planilha Prédios
+            <a class="nav-link" id="planejamento-mapas-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="planejamento-mapas" aria-selected="false" onclick="loadPage('controle/planejamento_mapas.html', this)">
+                <i class="fas fa-calendar-alt me-2"></i> Planejamento de Mapas
             </a>
         </li>
         <li class="nav-item" role="presentation">
-            <a class="nav-link" id="historico-carrinho-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="historico-carrinho" aria-selected="false" onclick="loadPage('controle/historico_carrinho.html', this)">
+            <a class="nav-link" id="evolucao-mapas-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="evolucao-mapas" aria-selected="false" onclick="loadPage('controle/evolucao_mapas.html', this)">
+                <i class="fas fa-chart-line me-2"></i> Evolução dos Mapas
+            </a>
+        </li>
+
+        <li class="nav-tabs-divider" aria-hidden="true"></li>
+
+        <!-- Grupo: Prédios -->
+        <li class="nav-item" role="presentation">
+            <a class="nav-link nav-link-predio" id="historico-mapas-predio-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="historico-mapas-predio" aria-selected="false" onclick="loadPage('controle/historico_mapas_predio.html', this)">
+                <i class="fas fa-building me-2"></i> Histórico Prédios
+            </a>
+        </li>
+        <li class="nav-item" role="presentation">
+            <a class="nav-link nav-link-predio" id="planilha-mapas-predio-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="planilha-mapas-predio" aria-selected="false" onclick="loadPage('controle/planilha_mapas_predio.html', this)">
+                <i class="fas fa-tasks me-2"></i> Planilha Prédios
+            </a>
+        </li>
+
+        <li class="nav-tabs-divider" aria-hidden="true"></li>
+
+        <!-- Grupo: Carrinho -->
+        <li class="nav-item" role="presentation">
+            <a class="nav-link nav-link-carrinho" id="historico-carrinho-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="historico-carrinho" aria-selected="false" onclick="loadPage('controle/historico_carrinho.html', this)">
                 <i class="fas fa-shopping-cart me-2"></i> Histórico do Carrinho
             </a>
         </li>
         <li class="nav-item" role="presentation">
-            <a class="nav-link" id="planilha-carrinho-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="planilha-carrinho" aria-selected="false" onclick="loadPage('controle/planilha_carrinho.html', this)">
+            <a class="nav-link nav-link-carrinho" id="planilha-carrinho-tab" data-bs-toggle="tab" href="#" role="tab" aria-controls="planilha-carrinho" aria-selected="false" onclick="loadPage('controle/planilha_carrinho.html', this)">
                 <i class="fas fa-file-excel me-2"></i> Planilha do Carrinho
             </a>
         </li>

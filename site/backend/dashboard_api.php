@@ -4,6 +4,13 @@ session_start();
 
 header('Content-Type: application/json');
 require_once 'conexao.php';
+require_once __DIR__ . '/planejamento_helper.php';
+
+try {
+    executarPlanejamentosPendentes($pdo);
+} catch (Exception $e) {
+    // Fallback silencioso para não interromper o dashboard
+}
 
 // 1. VERIFICAÇÃO DE ACESSO
 if (!isset($_SESSION['user_id'])) {
