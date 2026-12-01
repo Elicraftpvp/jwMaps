@@ -219,6 +219,21 @@
         });
     }
 
+    function showErrorToast(message) {
+        let banner = document.getElementById('board-error-banner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'board-error-banner';
+            banner.className = 'alert alert-danger shadow-sm position-fixed bottom-0 end-0 m-3';
+            banner.style.zIndex = '1060';
+            banner.style.maxWidth = '360px';
+            document.body.appendChild(banner);
+        }
+        banner.innerHTML = `<i class="fas fa-exclamation-triangle me-2"></i><span></span>`;
+        banner.querySelector('span').textContent = message;
+        banner.classList.remove('d-none');
+    }
+
     global.BoardMobileHelper = {
         getSortableOptions,
         ensureHandleOnBadge,
@@ -226,6 +241,7 @@
         updateAllCounts,
         initFilterBar,
         enhanceDisponiveisCard,
+        showErrorToast,
         startAutoScroll,
         stopAutoScroll
     };

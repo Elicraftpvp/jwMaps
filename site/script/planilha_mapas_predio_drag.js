@@ -35,8 +35,10 @@ function inicializarDragAndDrop() {
 
             } catch (error) {
                 console.error("Erro na operação:", error);
-                alert("Erro ao atualizar o mapa de prédio. A página será recarregada.");
-                window.location.reload(); 
+                if (typeof BoardMobileHelper !== 'undefined') {
+                    BoardMobileHelper.showErrorToast("Erro ao atualizar o prédio. Recarregando...");
+                }
+                setTimeout(() => window.location.reload(), 1200);
             }
         }
     };

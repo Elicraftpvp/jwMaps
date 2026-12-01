@@ -103,16 +103,17 @@ try {
     $kpis = $stmtKpi->fetch(PDO::FETCH_ASSOC);
 
     // Líder de conclusões
+    $grupoNomeUtf8 = "CONVERT(g.nome USING utf8mb4) COLLATE utf8mb4_unicode_ci";
     $stmtLider = $pdo->prepare("
         SELECT
-            COALESCE(u.nome, g.nome, 'Não identificado') AS nome,
+            COALESCE(u.nome, {$grupoNomeUtf8}, 'Não identificado') AS nome,
             COUNT(*) AS total
         FROM {$tabelaHist} h
         INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         LEFT JOIN users u ON h.dirigente_id = u.id
         LEFT JOIN grupos g ON h.grupo_id = g.id
         WHERE {$whereSql}
-        GROUP BY COALESCE(u.nome, g.nome, 'Não identificado')
+        GROUP BY COALESCE(u.nome, {$grupoNomeUtf8}, 'Não identificado')
         ORDER BY total DESC
         LIMIT 1
     ");
@@ -138,7 +139,7 @@ try {
     // 3. Ranking de Dirigentes/Grupos (Top 10 por conclusões e por pessoas)
     $sqlRankingBase = "
         SELECT
-            COALESCE(u.nome, g.nome, 'Não identificado') AS nome,
+            COALESCE(u.nome, {$grupoNomeUtf8}, 'Não identificado') AS nome,
             CASE WHEN h.dirigente_id IS NOT NULL THEN 'Dirigente' ELSE 'Grupo' END AS categoria,
             COUNT(*) AS total_conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS total_pessoas
@@ -201,6 +202,13 @@ try {
     $stmtTopMedia = $pdo->prepare($sqlTopMapasBase . " ORDER BY media_pessoas DESC LIMIT 15");
     $stmtTopMedia->execute($params);
     $topMapasMedia = $stmtTopMedia->fetchAll(PDO::FETCH_ASSOC);
+
+    $topMapasCobertura = [];
+    if ($escopo === 'predio') {
+        $stmtTopCob = $pdo->prepare($sqlTopMapasBase . " ORDER BY taxa_cobertura DESC LIMIT 15");
+        $stmtTopCob->execute($params);
+        $topMapasCobertura = $stmtTopCob->fetchAll(PDO::FETCH_ASSOC);
+    }
 
     // 6. Distribuição por Região e Tipo
     $stmtDistRegiao = $pdo->prepare("
@@ -278,7 +286,8 @@ try {
         'permanencia_por_mapa' => $permanenciaPorMapa,
         'top_mapas_pessoas' => [
             'por_total' => $topMapasTotal,
-            'por_media' => $topMapasMedia
+            'por_media' => $topMapasMedia,
+            'por_cobertura' => $topMapasCobertura
         ],
         'distribuicao' => [
             'regiao' => $distRegiao,

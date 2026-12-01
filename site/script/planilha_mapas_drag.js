@@ -53,8 +53,10 @@ function inicializarDragAndDrop() {
 
             } catch (error) {
                 console.error("Erro na operação:", error);
-                alert("Erro ao atualizar o mapa. A página será recarregada para garantir a integridade dos dados.");
-                window.location.reload(); 
+                if (typeof BoardMobileHelper !== 'undefined') {
+                    BoardMobileHelper.showErrorToast("Erro ao atualizar o mapa. Recarregando...");
+                }
+                setTimeout(() => window.location.reload(), 1200);
             }
         }
     };

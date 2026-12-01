@@ -7,12 +7,20 @@ header('Content-Type: application/json');
 require_once __DIR__ . '/conexao.php';
 require_once __DIR__ . '/planejamento_helper.php';
 
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
+if (!isset($_SESSION['user_id'])) {
+    http_response_code(401);
+    echo json_encode(['error' => 'Acesso não autorizado. Por favor, faça login.']);
+    exit;
+}
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    exit(0);
+define('PERM_ADMIN', 2);
+define('PERM_CAMPANHA', 16);
+
+$perms = (int)($_SESSION['permissoes'] ?? 0);
+if (($perms & PERM_ADMIN) !== PERM_ADMIN && ($perms & PERM_CAMPANHA) !== PERM_CAMPANHA) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Permissão insuficiente para gerenciar planejamentos.']);
+    exit;
 }
 
 $method = $_SERVER['REQUEST_METHOD'];

@@ -22,7 +22,7 @@ function ensurePlanejamentoTables(PDO $pdo): void {
             executado_em DATETIME NULL,
             criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             UNIQUE KEY uq_escopo_data (escopo, data_agendada)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
     // Migração automática caso a tabela já exista da Fase 1 sem coluna escopo
@@ -51,7 +51,7 @@ function ensurePlanejamentoTables(PDO $pdo): void {
             atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uq_perfil_mapa (perfil_id, mapa_id),
             CONSTRAINT fk_plan_mov_perfil FOREIGN KEY (perfil_id) REFERENCES planejamento_perfis(id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
     $colMovEscopo = $pdo->query("SHOW COLUMNS FROM planejamento_movimentacoes LIKE 'escopo'")->fetch();

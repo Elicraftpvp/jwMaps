@@ -1,37 +1,63 @@
 <?php
 /**
- * site/backend/cron_planejamento.php
+ * ============================================================================
+ * LOCAL DE DESTINO NA VPS (IMPORTANTE PARA DEPLOY):
+ * Mover este arquivo de: public_html/site/backend/cron_planejamento.php
+ * Para fora da pasta pública: private_cron_jobs/cron_planejamento.php
  *
- * Arquivo único de Cron Job para cPanel com suporte duplo:
- * 1) PHP CLI (Recomendado):
- *    5 0 * * * /usr/local/bin/php -q /home/SEU_USUARIO/public_html/jwMaps/site/backend/cron_planejamento.php >/dev/null 2>&1
- * 2) URL HTTP via curl/wget com token secreto:
- *    5 0 * * * /usr/bin/curl -fsS "https://SEU_DOMINIO/jwMaps/site/backend/cron_planejamento.php?token=SUA_CHAVE_SECRETA" >/dev/null 2>&1
+ * Comando recomendado no Cron Jobs do cPanel (execução diária às 00:05):
+ *   5 0 * * * /usr/local/bin/php -q /home/SEU_USUARIO/private_cron_jobs/cron_planejamento.php >/dev/null 2>&1
+ * ============================================================================
  */
 
 date_default_timezone_set('America/Sao_Paulo');
 
-if (!defined('JWMAPS_CRON_TOKEN')) {
-    define('JWMAPS_CRON_TOKEN', getenv('JWMAPS_CRON_TOKEN') ?: 'jwmaps_cron_secret_token');
-}
-
 $isCli = (PHP_SAPI === 'cli');
 
 if (!$isCli) {
+    // Bloqueia execução via navegador quando movido para fora de public_html ou sem token válido
+    if (!defined('JWMAPS_CRON_TOKEN')) {
+        define('JWMAPS_CRON_TOKEN', getenv('JWMAPS_CRON_TOKEN') ?: '');
+    }
     header('Content-Type: application/json; charset=utf-8');
     $providedToken = $_GET['token'] ?? ($_SERVER['HTTP_X_CRON_TOKEN'] ?? '');
-    if ($providedToken === '' || !hash_equals((string)JWMAPS_CRON_TOKEN, (string)$providedToken)) {
+    if (JWMAPS_CRON_TOKEN === '' || $providedToken === '' || !hash_equals((string)JWMAPS_CRON_TOKEN, (string)$providedToken)) {
         http_response_code(403);
         echo json_encode([
             'status' => 'forbidden',
-            'error' => 'Token de execução inválido ou ausente.'
+            'error' => 'Acesso HTTP bloqueado. Execute via PHP CLI no Cron Jobs do cPanel.'
         ]);
         exit;
     }
 }
 
-require_once __DIR__ . '/conexao.php';
-require_once __DIR__ . '/planejamento_helper.php';
+// Resolve caminhos automaticamente tanto em private_cron_jobs/ quanto em site/backend/
+$caminhosBackend = [
+    dirname(__DIR__) . '/public_html/site/backend', // Quando em ~/private_cron_jobs/
+    __DIR__,                                         // Quando em ~/public_html/site/backend/
+];
+
+$backendDir = null;
+foreach ($caminhosBackend as $dir) {
+    if (file_exists($dir . '/conexao.php') && file_exists($dir . '/planejamento_helper.php')) {
+        $backendDir = $dir;
+        break;
+    }
+}
+
+if (!$backendDir) {
+    $msg = 'Não foi possível localizar conexao.php e planejamento_helper.php.';
+    if ($isCli) {
+        fwrite(STDERR, $msg . PHP_EOL);
+        exit(1);
+    }
+    http_response_code(500);
+    echo json_encode(['status' => 'error', 'error' => $msg]);
+    exit(1);
+}
+
+require_once $backendDir . '/conexao.php';
+require_once $backendDir . '/planejamento_helper.php';
 
 try {
     $resultado = executarPlanejamentosPendentes($pdo);

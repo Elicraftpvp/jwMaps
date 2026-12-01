@@ -79,6 +79,7 @@ try {
     }
 
     // 2. Atenção & Prazos (>= 30 dias, ordenados do mais antigo para o mais recente)
+    $grupoNomeUtf8 = "CONVERT(g.nome USING utf8mb4) COLLATE utf8mb4_unicode_ci";
     $atrasados = $pdo->query("
         SELECT * FROM (
             SELECT
@@ -87,7 +88,7 @@ try {
                 m.identificador,
                 m.data_entrega,
                 DATEDIFF(CURDATE(), m.data_entrega) AS dias,
-                COALESCE(u.nome, CONCAT('Grupo: ', g.nome), 'Sem responsável') AS responsavel
+                COALESCE(u.nome, CONCAT('Grupo: ', {$grupoNomeUtf8}), 'Sem responsável') AS responsavel
             FROM mapas m
             LEFT JOIN users u ON m.dirigente_id = u.id
             LEFT JOIN grupos g ON m.grupo_id = g.id
@@ -103,7 +104,7 @@ try {
                 mp.identificador,
                 mp.data_entrega,
                 DATEDIFF(CURDATE(), mp.data_entrega) AS dias,
-                COALESCE(u.nome, CONCAT('Grupo: ', g.nome), 'Sem responsável') AS responsavel
+                COALESCE(u.nome, CONCAT('Grupo: ', {$grupoNomeUtf8}), 'Sem responsável') AS responsavel
             FROM mapas_predio mp
             LEFT JOIN users u ON mp.dirigente_id = u.id
             LEFT JOIN grupos g ON mp.grupo_id = g.id
@@ -135,7 +136,7 @@ try {
     // 4. Últimas 5 movimentações (entregas e devoluções)
     $ultimasMovimentacoes = $pdo->query("
         SELECT * FROM (
-            SELECT 'entrega' AS tipo_mov, 'mapa' AS escopo, m.identificador, COALESCE(u.nome, g.nome) AS responsavel, m.data_entrega AS data_ref
+            SELECT 'entrega' AS tipo_mov, 'mapa' AS escopo, m.identificador, COALESCE(u.nome, {$grupoNomeUtf8}) AS responsavel, m.data_entrega AS data_ref
             FROM mapas m
             LEFT JOIN users u ON m.dirigente_id = u.id
             LEFT JOIN grupos g ON m.grupo_id = g.id
@@ -143,7 +144,7 @@ try {
 
             UNION ALL
 
-            SELECT 'devolucao' AS tipo_mov, 'mapa' AS escopo, m.identificador, COALESCE(u.nome, g.nome) AS responsavel, h.data_devolucao AS data_ref
+            SELECT 'devolucao' AS tipo_mov, 'mapa' AS escopo, m.identificador, COALESCE(u.nome, {$grupoNomeUtf8}) AS responsavel, h.data_devolucao AS data_ref
             FROM historico_mapas h
             INNER JOIN mapas m ON h.mapa_id = m.id
             LEFT JOIN users u ON h.dirigente_id = u.id
@@ -152,7 +153,7 @@ try {
 
             UNION ALL
 
-            SELECT 'entrega' AS tipo_mov, 'predio' AS escopo, mp.identificador, COALESCE(u.nome, g.nome) AS responsavel, mp.data_entrega AS data_ref
+            SELECT 'entrega' AS tipo_mov, 'predio' AS escopo, mp.identificador, COALESCE(u.nome, {$grupoNomeUtf8}) AS responsavel, mp.data_entrega AS data_ref
             FROM mapas_predio mp
             LEFT JOIN users u ON mp.dirigente_id = u.id
             LEFT JOIN grupos g ON mp.grupo_id = g.id
@@ -160,7 +161,7 @@ try {
 
             UNION ALL
 
-            SELECT 'devolucao' AS tipo_mov, 'predio' AS escopo, mp.identificador, COALESCE(u.nome, g.nome) AS responsavel, hp.data_devolucao AS data_ref
+            SELECT 'devolucao' AS tipo_mov, 'predio' AS escopo, mp.identificador, COALESCE(u.nome, {$grupoNomeUtf8}) AS responsavel, hp.data_devolucao AS data_ref
             FROM historico_mapas_predio hp
             INNER JOIN mapas_predio mp ON hp.mapa_id = mp.id
             LEFT JOIN users u ON hp.dirigente_id = u.id

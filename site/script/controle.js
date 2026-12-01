@@ -2,10 +2,15 @@
 
 const CONTROLE_TAB_STORAGE_KEY = 'jwmaps_controle_tab';
 let controleIsDragging = false;
+let navbarCooldownUntil = 0;
 
 function setNavbarHidden(hidden) {
     const tabs = document.getElementById('controleTabs');
     if (!tabs) return;
+    const isCurrentlyHidden = tabs.classList.contains('navbar-hidden');
+    if (isCurrentlyHidden === Boolean(hidden)) return;
+
+    navbarCooldownUntil = Date.now() + 280;
     if (hidden) {
         const h = tabs.offsetHeight || 48;
         tabs.style.marginTop = `-${h}px`;
@@ -72,6 +77,11 @@ function attachIframeScrollListener(iframe) {
                 const currentY = win.scrollY || doc.documentElement.scrollTop || doc.body.scrollTop || 0;
                 if (currentY <= 16) {
                     setNavbarHidden(false);
+                    lastY = currentY;
+                    return;
+                }
+
+                if (Date.now() < navbarCooldownUntil) {
                     lastY = currentY;
                     return;
                 }

@@ -205,25 +205,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderGraficoTopPessoas() {
-        const list = state.pessoasMode === 'media'
-            ? (state.data.top_mapas_pessoas?.por_media || [])
-            : (state.data.top_mapas_pessoas?.por_total || []);
+        const isCob = state.pessoasMode === 'cobertura';
+        const list = isCob
+            ? (state.data.top_mapas_pessoas?.por_cobertura || [])
+            : (state.pessoasMode === 'media'
+                ? (state.data.top_mapas_pessoas?.por_media || [])
+                : (state.data.top_mapas_pessoas?.por_total || []));
 
         upsertChart('topPessoas', 'chart-pessoas-mapa', {
             type: 'bar',
             data: {
                 labels: list.map(r => r.identificador),
                 datasets: [{
-                    label: state.pessoasMode === 'media' ? 'Média por Saída' : 'Total de Pessoas',
-                    data: list.map(r => Number(state.pessoasMode === 'media' ? r.media_pessoas : r.total_pessoas)),
-                    backgroundColor: 'rgba(65, 144, 190, 0.75)'
+                    label: isCob ? 'Cobertura (%)' : (state.pessoasMode === 'media' ? 'Média por Saída' : 'Total de Pessoas'),
+                    data: list.map(r => Number(isCob ? (r.taxa_cobertura ?? 0) : (state.pessoasMode === 'media' ? r.media_pessoas : r.total_pessoas))),
+                    backgroundColor: isCob ? config.primaryRgba : 'rgba(65, 144, 190, 0.75)'
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
-                scales: { y: { beginAtZero: true } }
+                scales: {
+                    y: isCob
+                        ? { beginAtZero: true, max: 100, title: { display: true, text: '%' } }
+                        : { beginAtZero: true }
+                }
             }
         });
     }
@@ -283,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 : '';
             return `
                 <tr>
-                    <td class="fw-semibold">${r.identificador}</td>
+                    <td class="fw-semibold">${escapeHtml(r.identificador)}</td>
                     <td><span class="badge bg-success-subtle text-success">${r.total_conclusoes}</span></td>
                     <td>${r.menor_tempo}d</td>
                     <td class="fw-semibold">${r.tempo_medio}d</td>
@@ -295,6 +302,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 </tr>
             `;
         }).join('');
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
     }
 
     // Toggles dos gráficos
