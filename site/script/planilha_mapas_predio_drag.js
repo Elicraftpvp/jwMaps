@@ -4,18 +4,11 @@ function inicializarDragAndDrop() {
     const mapasDisponiveisContainer = document.getElementById('lista-mapas-disponiveis');
     const containersAtribuicao = document.querySelectorAll('.mapas-dirigente-container');
 
-    const sortableConfig = {
+    const baseConfig = {
         group: 'mapas_predio_sistema', 
         animation: 150,
         draggable: '.mapa-item',
         ghostClass: 'bg-secondary',
-        
-        forceFallback: true,      
-        fallbackTolerance: 3,     
-        scroll: true,             
-        scrollSensitivity: 150,   
-        scrollSpeed: 40,          
-        bubbleScroll: true,       
 
         onAdd: async function (evt) {
             const item = evt.item;
@@ -35,6 +28,11 @@ function inicializarDragAndDrop() {
                     item.className = 'badge mapa-predio-badge mapa-item';
                 }
 
+                if (typeof BoardMobileHelper !== 'undefined') {
+                    BoardMobileHelper.ensureHandleOnBadge(item);
+                    BoardMobileHelper.updateAllCounts(document);
+                }
+
             } catch (error) {
                 console.error("Erro na operação:", error);
                 alert("Erro ao atualizar o mapa de prédio. A página será recarregada.");
@@ -42,6 +40,10 @@ function inicializarDragAndDrop() {
             }
         }
     };
+
+    const sortableConfig = (typeof BoardMobileHelper !== 'undefined')
+        ? BoardMobileHelper.getSortableOptions(baseConfig)
+        : baseConfig;
 
     if (mapasDisponiveisContainer) {
         new Sortable(mapasDisponiveisContainer, sortableConfig);

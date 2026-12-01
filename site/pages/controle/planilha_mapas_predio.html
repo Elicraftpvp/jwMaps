@@ -54,7 +54,10 @@
 <body class="iframe-page">
 
 <div class="container-fluid py-3">
-    
+
+    <!-- Busca Rápida -->
+    <div id="board-filter-container"></div>
+
     <!-- Tabela de Dirigentes -->
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-white" style="border-top: 5px solid #E91E63;">
@@ -62,7 +65,7 @@
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table align-middle mb-0 planilla-dirigentes-table">
+                <table class="table align-middle mb-0 planilha-dirigentes-table">
                     <thead>
                         <tr class="table-secondary">
                             <th style="width: 25%;">Dirigente</th>
@@ -84,7 +87,7 @@
     </div>
 
     <!-- Mapas Disponíveis -->
-    <div class="card shadow-sm mb-4">
+    <div class="card shadow-sm mb-4" id="card-mapas-disponiveis">
         <div class="card-header bg-white">
             <h5 class="mb-0 fw-bold text-success"><i class="fas fa-map-marked-alt me-2"></i>Mapas Disponíveis</h5>
         </div>
@@ -97,6 +100,7 @@
 </div>
 
     <script src="../../script/common.js"></script>
+    <script src="../../script/board_mobile_helper.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
     <script src="../../script/planilha_mapas_predio.js"></script>
     <script src="../../script/planilha_mapas_predio_drag.js"></script>

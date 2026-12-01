@@ -1,15 +1,44 @@
 // site/script/planejamento_mapas.js
 
 document.addEventListener('DOMContentLoaded', () => {
-    if (typeof initMapaCompletoCard === 'function') {
+    const config = Object.assign({
+        escopo: 'mapa',
+        enableMapaCompleto: true,
+        enableGrupos: true,
+        atribuidoBadgeClass: 'mapa-atribuido-badge',
+        filterPlaceholder: 'Buscar dirigente, grupo ou mapa...',
+        dispStorageKey: 'jwmaps_plan_disp_collapsed'
+    }, window.PLANEJAMENTO_CONFIG || {});
+
+    if (config.enableMapaCompleto && typeof initMapaCompletoCard === 'function' && document.getElementById('mapa-completo-container')) {
         initMapaCompletoCard('#mapa-completo-container');
+    }
+
+    const cardGruposEl = document.getElementById('card-plan-grupos');
+    if (cardGruposEl && !config.enableGrupos) {
+        cardGruposEl.classList.add('d-none');
     }
 
     const API_PLAN = `${API_BASE_URL_CONTROLE}/planejamento_mapas_api.php`;
     const API_DIR = `${API_BASE_URL_CONTROLE}/dirigentes_api.php?show_inactive=false`;
     const API_GRP = `${API_BASE_URL_CONTROLE}/grupos_api.php?show_inactive=false`;
 
+    const getHojeSaoPaulo = () => {
+        try {
+            return new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Sao_Paulo',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).format(new Date());
+        } catch (_) {
+            return new Date().toISOString().split('T')[0];
+        }
+    };
+
     const state = {
+        escopo: config.escopo,
+        hoje: getHojeSaoPaulo(),
         perfis: [],
         dirigentes: [],
         grupos: [],
@@ -20,7 +49,8 @@ document.addEventListener('DOMContentLoaded', () => {
         calMonth: new Date().getMonth(),
         pendingCreateDate: null,
         pendingDeletePerfilId: null,
-        sortableInstances: []
+        sortableInstances: [],
+        filterInitialized: false
     };
 
     const modalCriarEl = document.getElementById('modalCriarPerfil');
@@ -35,6 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const setAutosaveStatus = (text, cssClass = 'text-muted') => {
         const el = document.getElementById('plan-autosave-status');
+        if (!el) return;
         el.className = `small ${cssClass}`;
         el.innerHTML = text;
     };
@@ -50,22 +81,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function carregarBaseInicial() {
         try {
-            const [planData, dirData, grpData] = await Promise.all([
-                fetchJson(API_PLAN),
-                fetchJson(API_DIR),
-                fetchJson(API_GRP)
-            ]);
+            const requests = [
+                fetchJson(`${API_PLAN}?escopo=${state.escopo}`),
+                fetchJson(API_DIR)
+            ];
+            if (config.enableGrupos) {
+                requests.push(fetchJson(API_GRP));
+            }
+
+            const [planData, dirData, grpData] = await Promise.all(requests);
             state.perfis = planData.perfis || [];
+            if (planData.hoje) state.hoje = planData.hoje;
             state.dirigentes = dirData || [];
             state.grupos = grpData || [];
 
             renderCalendario();
             renderListaPerfis();
 
-            // Seleciona automaticamente o próximo perfil pendente, se houver
-            if (!state.selectedPerfilId && state.perfis.length > 0) {
-                const proximo = state.perfis.find(p => p.status === 'pendente') || state.perfis[state.perfis.length - 1];
-                await selecionarPerfil(proximo.id);
+            const proximoPendente = state.perfis.find(p => p.status === 'pendente' && p.data_agendada >= state.hoje);
+            if (!state.selectedPerfilId && proximoPendente) {
+                await selecionarPerfil(proximoPendente.id);
             }
         } catch (err) {
             document.getElementById('lista-datas-programadas').innerHTML =
@@ -74,8 +109,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function recarregarPerfis() {
-        const planData = await fetchJson(API_PLAN);
+        const planData = await fetchJson(`${API_PLAN}?escopo=${state.escopo}`);
         state.perfis = planData.perfis || [];
+        if (planData.hoje) state.hoje = planData.hoje;
         renderCalendario();
         renderListaPerfis();
     }
@@ -91,7 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const perfisPorData = {};
         state.perfis.forEach(p => { perfisPorData[p.data_agendada] = p; });
 
-        const todayIso = new Date().toISOString().split('T')[0];
+        const todayIso = state.hoje;
         const selectedDate = state.selectedPerfil ? state.selectedPerfil.data_agendada : null;
 
         let html = '';
@@ -104,10 +140,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const dd = String(d).padStart(2, '0');
             const iso = `${state.calYear}-${mm}-${dd}`;
             const perfil = perfisPorData[iso];
+            const isPast = iso < todayIso;
 
             const classes = ['plan-cal-day'];
             if (iso === todayIso) classes.push('today');
             if (iso === selectedDate) classes.push('selected');
+            if (isPast && !perfil) classes.push('cal-day-past-disabled');
 
             const dot = perfil
                 ? `<span class="plan-cal-dot ${perfil.status}" title="${perfil.status === 'pendente' ? 'Agendado' : 'Executado'}"></span>`
@@ -124,56 +162,57 @@ document.addEventListener('DOMContentLoaded', () => {
                 const existente = perfisPorData[iso];
                 if (existente) {
                     selecionarPerfil(existente.id);
-                } else {
-                    state.pendingCreateDate = iso;
-                    document.getElementById('criar-perfil-data-label').textContent = formatarDataBR(iso);
-                    document.getElementById('criar-perfil-titulo').value = '';
-                    bootstrap.Modal.getOrCreateInstance(modalCriarEl).show();
+                    return;
                 }
+                // Task 3: Bloqueia criação em datas passadas (< hoje)
+                if (iso < state.hoje) {
+                    return;
+                }
+                state.pendingCreateDate = iso;
+                document.getElementById('criar-perfil-data-label').textContent = formatarDataBR(iso);
+                document.getElementById('criar-perfil-titulo').value = '';
+                bootstrap.Modal.getOrCreateInstance(modalCriarEl).show();
             });
         });
     }
 
     function renderListaPerfis() {
         const container = document.getElementById('lista-datas-programadas');
-        document.getElementById('perfis-count-badge').textContent =
-            `${state.perfis.length} ${state.perfis.length === 1 ? 'perfil' : 'perfis'}`;
+        // Task 4: Exibir apenas perfis pendentes e >= hoje na coluna lateral
+        const pendentes = state.perfis.filter(p => p.status === 'pendente' && p.data_agendada >= state.hoje);
 
-        if (state.perfis.length === 0) {
+        document.getElementById('perfis-count-badge').textContent =
+            `${pendentes.length} ${pendentes.length === 1 ? 'pendente' : 'pendentes'}`;
+
+        if (pendentes.length === 0) {
             container.innerHTML = `
                 <div class="text-center text-muted py-4">
                     <i class="far fa-calendar-times fa-lg mb-2 d-block"></i>
-                    Nenhum agendamento criado. Clique em uma data no calendário para começar.
+                    Nenhum agendamento pendente. Clique em uma data futura no calendário para programar.
                 </div>`;
             return;
         }
 
-        container.innerHTML = state.perfis.map(p => {
+        container.innerHTML = pendentes.map(p => {
             const isSelected = Number(p.id) === Number(state.selectedPerfilId);
-            const isPendente = p.status === 'pendente';
-            const badgeStatus = isPendente
-                ? `<span class="badge bg-success-subtle text-success border border-success-subtle">Agendado</span>`
-                : `<span class="badge bg-secondary-subtle text-secondary border">Executado</span>`;
-
             const tituloHtml = p.titulo ? `<div class="small text-dark fw-semibold mt-1">${escapeHtml(p.titulo)}</div>` : '';
-            const deleteBtn = isPendente
-                ? `<button type="button" class="btn btn-sm btn-outline-danger btn-del-perfil" data-id="${p.id}" data-date="${p.data_agendada}" title="Excluir agendamento"><i class="fas fa-trash-alt"></i></button>`
-                : '';
 
             return `
-                <div class="plan-perfil-card p-2 mb-2 ${p.status} ${isSelected ? 'selected' : ''}" data-perfil-id="${p.id}">
+                <div class="plan-perfil-card p-2 mb-2 pendente ${isSelected ? 'selected' : ''}" data-perfil-id="${p.id}">
                     <div class="d-flex justify-content-between align-items-start gap-2">
                         <div>
                             <div class="d-flex align-items-center gap-2 flex-wrap">
                                 <span class="fw-bold"><i class="far fa-calendar me-1"></i>${formatarDataBR(p.data_agendada)}</span>
-                                ${badgeStatus}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Agendado</span>
                             </div>
                             ${tituloHtml}
                             <div class="small text-muted mt-1">
                                 ${p.total_entregas} entrega(s) &bull; ${p.total_devolucoes} devolução(ões)
                             </div>
                         </div>
-                        ${deleteBtn}
+                        <button type="button" class="btn btn-sm btn-outline-danger btn-del-perfil" data-id="${p.id}" data-date="${p.data_agendada}" title="Excluir agendamento">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
                     </div>
                 </div>
             `;
@@ -199,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function selecionarPerfil(perfilId) {
         try {
             setAutosaveStatus('<span class="spinner-border spinner-border-sm me-1"></span>Carregando...');
-            const data = await fetchJson(`${API_PLAN}?action=estado_perfil&perfil_id=${perfilId}`);
+            const data = await fetchJson(`${API_PLAN}?action=estado_perfil&escopo=${state.escopo}&perfil_id=${perfilId}`);
             state.selectedPerfilId = Number(perfilId);
             state.selectedPerfil = data.perfil;
             state.mapasProjetados = data.mapas || [];
@@ -222,6 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const statusBadge = document.getElementById('plan-status-badge');
         const btnRecolher = document.getElementById('btn-recolher-todos');
         const readonlyAlert = document.getElementById('plan-readonly-alert');
+        const readonlyText = document.getElementById('plan-readonly-text');
         const emptyState = document.getElementById('plan-empty-state');
         const boardWrapper = document.getElementById('plan-board-wrapper');
 
@@ -235,13 +275,18 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const isPendente = state.selectedPerfil.status === 'pendente';
+        const isPendente = state.selectedPerfil.status === 'pendente' && state.selectedPerfil.data_agendada >= state.hoje;
+        const dataBR = formatarDataBR(state.selectedPerfil.data_agendada);
+
         statusBadge.className = isPendente
             ? 'badge bg-success text-white'
             : 'badge bg-secondary text-white';
-        statusBadge.innerHTML = `<i class="far fa-calendar-check me-1"></i>Perfil ${formatarDataBR(state.selectedPerfil.data_agendada)} (${isPendente ? 'Agendado' : 'Executado'})`;
+        statusBadge.innerHTML = `<i class="far fa-calendar-check me-1"></i>Perfil ${dataBR} (${isPendente ? 'Agendado' : 'Executado'})`;
 
         btnRecolher.disabled = !isPendente;
+        if (!isPendente && readonlyText) {
+            readonlyText.textContent = `Visualizando histórico planejado executado em ${dataBR} (Somente leitura).`;
+        }
         readonlyAlert.classList.toggle('d-none', isPendente);
         emptyState.classList.add('d-none');
         boardWrapper.classList.remove('d-none');
@@ -252,7 +297,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const label = mapa.tipo ? `${mapa.identificador} - ${mapa.tipo}` : mapa.identificador;
         const alteradoClass = mapa.alterado_neste_perfil ? 'mapa-alterado-perfil' : '';
         const iconAlterado = mapa.alterado_neste_perfil ? '<i class="far fa-clock me-1" title="Alterado neste perfil"></i>' : '';
-        return `<span class="badge ${tipoClasse} mapa-item ${alteradoClass}" data-mapa-id="${mapa.id}">${iconAlterado}${escapeHtml(label)}</span>`;
+        const isEditable = state.selectedPerfil && state.selectedPerfil.status === 'pendente' && state.selectedPerfil.data_agendada >= state.hoje;
+        const handleHtml = isEditable ? '<span class="drag-handle" aria-label="Arrastar"><i class="fas fa-grip-vertical"></i></span>' : '';
+        return `<span class="badge ${tipoClasse} mapa-item ${alteradoClass}" data-mapa-id="${mapa.id}">${handleHtml}${iconAlterado}${escapeHtml(label)}</span>`;
     }
 
     function renderTabuleiro() {
@@ -270,7 +317,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (m.dirigente_id) {
                 if (!porDir[m.dirigente_id]) porDir[m.dirigente_id] = [];
                 porDir[m.dirigente_id].push(m);
-            } else if (m.grupo_id) {
+            } else if (m.grupo_id && config.enableGrupos) {
                 if (!porGrp[m.grupo_id]) porGrp[m.grupo_id] = [];
                 porGrp[m.grupo_id].push(m);
             } else {
@@ -280,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         dirBody.innerHTML = state.dirigentes.map(d => {
             const lista = porDir[d.id] || [];
-            const badges = lista.map(m => renderBadge(m, 'mapa-atribuido-badge')).join('');
+            const badges = lista.map(m => renderBadge(m, config.atribuidoBadgeClass)).join('');
             return `
                 <tr>
                     <td><strong>${escapeHtml(d.nome)}</strong></td>
@@ -291,17 +338,29 @@ document.addEventListener('DOMContentLoaded', () => {
         dispContainer.dataset.destinoTipo = 'disponivel';
         dispContainer.innerHTML = disponiveis.map(m => renderBadge(m, 'mapa-disponivel-badge')).join('');
 
-        grpBody.innerHTML = state.grupos.map(g => {
-            const lista = porGrp[g.id] || [];
-            const badges = lista.map(m => renderBadge(m, 'mapa-grupo-badge')).join('');
-            return `
-                <tr>
-                    <td><span class="text-info fw-bold"><i class="fas fa-users me-1"></i>${escapeHtml(g.nome)}</span></td>
-                    <td><div class="mapas-grupo-container d-flex flex-wrap gap-1" data-destino-tipo="grupo" data-grupo-id="${g.id}">${badges}</div></td>
-                </tr>`;
-        }).join('') || '<tr><td colspan="2" class="text-center text-muted">Nenhum grupo ativo.</td></tr>';
+        if (config.enableGrupos && grpBody) {
+            grpBody.innerHTML = state.grupos.map(g => {
+                const lista = porGrp[g.id] || [];
+                const badges = lista.map(m => renderBadge(m, 'mapa-grupo-badge')).join('');
+                return `
+                    <tr>
+                        <td><span class="text-info fw-bold"><i class="fas fa-users me-1"></i>${escapeHtml(g.nome)}</span></td>
+                        <td><div class="mapas-grupo-container d-flex flex-wrap gap-1" data-destino-tipo="grupo" data-grupo-id="${g.id}">${badges}</div></td>
+                    </tr>`;
+            }).join('') || '<tr><td colspan="2" class="text-center text-muted">Nenhum grupo ativo.</td></tr>';
+        }
 
-        if (state.selectedPerfil && state.selectedPerfil.status === 'pendente') {
+        if (typeof BoardMobileHelper !== 'undefined') {
+            BoardMobileHelper.updateAllCounts(document);
+            if (!state.filterInitialized) {
+                BoardMobileHelper.initFilterBar('#board-filter-container', { placeholder: config.filterPlaceholder });
+                BoardMobileHelper.enhanceDisponiveisCard(document.getElementById('card-mapas-disponiveis'), config.dispStorageKey);
+                state.filterInitialized = true;
+            }
+        }
+
+        const isEditable = state.selectedPerfil && state.selectedPerfil.status === 'pendente' && state.selectedPerfil.data_agendada >= state.hoje;
+        if (isEditable) {
             inicializarSortables();
         }
     }
@@ -315,13 +374,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const containers = [
             document.getElementById('lista-mapas-disponiveis'),
             ...document.querySelectorAll('.mapas-dirigente-container'),
-            ...document.querySelectorAll('.mapas-grupo-container')
+            ...(config.enableGrupos ? document.querySelectorAll('.mapas-grupo-container') : [])
         ].filter(Boolean);
 
+        const groupName = `planejamento-${state.escopo}`;
+
         containers.forEach(container => {
-            const inst = new Sortable(container, {
-                group: 'planejamento-mapas',
+            const baseOpts = {
+                group: groupName,
                 animation: 150,
+                draggable: '.mapa-item',
                 onEnd: async (evt) => {
                     if (evt.from === evt.to) return;
 
@@ -331,9 +393,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const destDir = evt.to.dataset.dirigenteId ? Number(evt.to.dataset.dirigenteId) : null;
                     const destGrp = evt.to.dataset.grupoId ? Number(evt.to.dataset.grupoId) : null;
 
-                    // Atualiza classe visual imediatamente
-                    itemEl.classList.remove('mapa-atribuido-badge', 'mapa-disponivel-badge', 'mapa-grupo-badge');
-                    if (destinoTipo === 'dirigente') itemEl.classList.add('mapa-atribuido-badge');
+                    itemEl.classList.remove('mapa-atribuido-badge', 'mapa-predio-badge', 'mapa-disponivel-badge', 'mapa-grupo-badge');
+                    if (destinoTipo === 'dirigente') itemEl.classList.add(config.atribuidoBadgeClass);
                     else if (destinoTipo === 'grupo') itemEl.classList.add('mapa-grupo-badge');
                     else itemEl.classList.add('mapa-disponivel-badge');
 
@@ -344,6 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 action: 'salvar_movimentacao',
+                                escopo: state.escopo,
                                 perfil_id: state.selectedPerfilId,
                                 mapa_id: mapaId,
                                 destino_tipo: destinoTipo,
@@ -352,7 +414,6 @@ document.addEventListener('DOMContentLoaded', () => {
                             })
                         });
 
-                        // Atualiza destaque de alteração no perfil
                         const mapaObj = state.mapasProjetados.find(m => m.id === mapaId);
                         if (mapaObj) {
                             mapaObj.dirigente_id = destDir;
@@ -362,7 +423,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         itemEl.classList.toggle('mapa-alterado-perfil', !res.removido_por_redundancia);
                         const clockIcon = itemEl.querySelector('.fa-clock');
                         if (!res.removido_por_redundancia && !clockIcon) {
-                            itemEl.insertAdjacentHTML('afterbegin', '<i class="far fa-clock me-1" title="Alterado neste perfil"></i>');
+                            const handle = itemEl.querySelector('.drag-handle');
+                            if (handle) {
+                                handle.insertAdjacentHTML('afterend', '<i class="far fa-clock me-1" title="Alterado neste perfil"></i>');
+                            } else {
+                                itemEl.insertAdjacentHTML('afterbegin', '<i class="far fa-clock me-1" title="Alterado neste perfil"></i>');
+                            }
                         } else if (res.removido_por_redundancia && clockIcon) {
                             clockIcon.remove();
                         }
@@ -374,8 +440,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         await selecionarPerfil(state.selectedPerfilId);
                     }
                 }
-            });
-            state.sortableInstances.push(inst);
+            };
+
+            const opts = (typeof BoardMobileHelper !== 'undefined')
+                ? BoardMobileHelper.getSortableOptions(baseOpts)
+                : baseOpts;
+
+            state.sortableInstances.push(new Sortable(container, opts));
         });
     }
 
@@ -387,7 +458,6 @@ document.addEventListener('DOMContentLoaded', () => {
             .replace(/"/g, '&quot;');
     }
 
-    // Navegação do calendário
     document.getElementById('cal-prev-month').addEventListener('click', () => {
         state.calMonth--;
         if (state.calMonth < 0) { state.calMonth = 11; state.calYear--; }
@@ -400,7 +470,6 @@ document.addEventListener('DOMContentLoaded', () => {
         renderCalendario();
     });
 
-    // Confirmar criação de perfil
     document.getElementById('btn-confirmar-criar-perfil').addEventListener('click', async () => {
         if (!state.pendingCreateDate) return;
         const titulo = document.getElementById('criar-perfil-titulo').value.trim();
@@ -410,6 +479,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'criar_perfil',
+                    escopo: state.escopo,
                     data_agendada: state.pendingCreateDate,
                     titulo
                 })
@@ -422,7 +492,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Confirmar exclusão de perfil
     document.getElementById('btn-confirmar-excluir-perfil').addEventListener('click', async () => {
         if (!state.pendingDeletePerfilId) return;
         try {
@@ -431,6 +500,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'excluir_perfil',
+                    escopo: state.escopo,
                     perfil_id: state.pendingDeletePerfilId
                 })
             });
@@ -452,7 +522,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Abrir modal Recolher Todos
     document.getElementById('btn-recolher-todos').addEventListener('click', () => {
         if (!state.selectedPerfil || state.selectedPerfil.status !== 'pendente') return;
         const ocupados = state.mapasProjetados.filter(m => m.dirigente_id || m.grupo_id).length;
@@ -461,7 +530,6 @@ document.addEventListener('DOMContentLoaded', () => {
         bootstrap.Modal.getOrCreateInstance(modalRecolherEl).show();
     });
 
-    // Confirmar Recolher Todos
     document.getElementById('btn-confirmar-recolher-todos').addEventListener('click', async () => {
         if (!state.selectedPerfilId) return;
         try {
@@ -471,6 +539,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'recolher_todos',
+                    escopo: state.escopo,
                     perfil_id: state.selectedPerfilId
                 })
             });

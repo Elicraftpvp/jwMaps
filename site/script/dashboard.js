@@ -2,244 +2,228 @@
 document.addEventListener('DOMContentLoaded', () => {
     const PERM_DIRIGENTE = 1;
     const PERM_ADMIN = 2;
-    const PERM_CAMPANHA = 16;
     const PERM_PUBLICADOR = 8;
-    
+    const PERM_CAMPANHA = 16;
+
     const adminView = document.getElementById('admin-view');
     const dirigenteView = document.getElementById('dirigente-view');
-    
-    const countDisponiveis = document.getElementById('count-disponiveis');
-    const countEmUso = document.getElementById('count-em-uso');
-    const countDirigentes = document.getElementById('count-dirigentes');
+    const erroEl = document.getElementById('dash-erro');
+    let pulsoChart = null;
 
-    let mapasAgrupadosPorDirigente = {};
-    let totalAtrasados = 0;
+    const hojeLabel = document.getElementById('dash-hoje-label');
+    if (hojeLabel) {
+        hojeLabel.textContent = new Date().toLocaleDateString('pt-BR', {
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short'
+        });
+    }
 
-    const initDashboard = () => {
-        const user = JSON.parse(sessionStorage.getItem('user'));
-        
-        if (!user || typeof user.permissoes === 'undefined') {
-            console.error('Usuário não logado ou sem permissões.');
-            return;
-        }
-
-        const userPermissoes = parseInt(user.permissoes, 10);
-
-        carregarStatsGerais();
-
-        if ((userPermissoes & PERM_ADMIN) === PERM_ADMIN || (userPermissoes & PERM_CAMPANHA) === PERM_CAMPANHA) {
-            mostrarVisaoAdmin();
-        } 
-        else if ((userPermissoes & PERM_DIRIGENTE) === PERM_DIRIGENTE || (userPermissoes & PERM_PUBLICADOR) === PERM_PUBLICADOR) {
-            mostrarVisaoDirigente();
-        }
-        else {
-            mostrarVisaoAdmin();
-        }
+    const formatDataBR = (iso) => {
+        if (!iso) return '—';
+        const parts = iso.substring(0, 10).split('-');
+        return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
     };
 
-    const carregarStatsGerais = async () => {
+    const escapeHtml = (str) => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const userRaw = sessionStorage.getItem('user');
+    if (!userRaw) return;
+    const user = JSON.parse(userRaw);
+    const perms = parseInt(user.permissoes, 10) || 0;
+    const isAdminOrCampanha = (perms & PERM_ADMIN) === PERM_ADMIN || (perms & PERM_CAMPANHA) === PERM_CAMPANHA;
+    const isDirigenteOrPub = (perms & PERM_DIRIGENTE) === PERM_DIRIGENTE || (perms & PERM_PUBLICADOR) === PERM_PUBLICADOR;
+
+    async function carregarDashboard() {
         try {
-            const response = await fetch(`${API_BASE_URL}/dashboard_api.php`);
-            if (!response.ok) throw new Error('Falha ao buscar dados do dashboard.');
-            const data = await response.json();
+            const resp = await fetch(`${API_BASE_URL}/dashboard_api.php`);
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.message || 'Erro ao carregar dashboard.');
 
-            countDisponiveis.textContent = data.stats.disponiveis || 0;
-            countEmUso.textContent = data.stats.em_uso || 0;
-            countDirigentes.textContent = data.stats.dirigentes || 0;
-
-        } catch (error) {
-            console.error("Erro ao carregar estatísticas:", error);[countDisponiveis, countEmUso, countDirigentes].forEach(el => el.textContent = '!');
-        }
-    };
-
-    const mostrarVisaoAdmin = () => {
-        adminView.classList.remove('d-none');
-        dirigenteView.classList.add('d-none');
-        carregarListasAdmin();
-
-        mapasAgrupadosPorDirigente = {};
-        totalAtrasados = 0;
-        
-        const listaMapasEmUso = document.getElementById('lista-mapas-em-uso');
-        listaMapasEmUso.innerHTML = '<li class="list-group-item text-center"><div class="spinner-border spinner-border-sm"></div> Carregando mapas em uso...</li>';
-        
-        carregarMapasAtrasadosAdmin(1); 
-    };
-
-    const carregarListasAdmin = async () => {
-        const listaMapasRecentes = document.getElementById('lista-mapas-recentes');
-        const listaHistoricoRecente = document.getElementById('lista-historico-recente');
-        listaMapasRecentes.innerHTML = '<li class="list-group-item text-center"><div class="spinner-border spinner-border-sm"></div></li>';
-        listaHistoricoRecente.innerHTML = '<li class="list-group-item text-center"><div class="spinner-border spinner-border-sm"></div></li>';
-
-        try {
-            const response = await fetch(`${API_BASE_URL}/dashboard_api.php`);
-            const data = await response.json();
-
-            listaMapasRecentes.innerHTML = '';
-            if (data.recentes && data.recentes.length > 0) {
-                data.recentes.forEach(mapa => {
-                    const dataEntrega = new Date(mapa.data_entrega + 'T00:00:00').toLocaleDateString('pt-BR');
-                    // Verifica se é mapa de grupo ou individual
-                    const responsavel = mapa.grupo_nome ? `<span class="badge bg-info text-dark">Grupo</span> ${mapa.grupo_nome}` : mapa.dirigente_nome;
-                    
-                    listaMapasRecentes.innerHTML += `<li class="list-group-item"><strong>${mapa.identificador}</strong> com ${responsavel}<br><small class="text-muted">Entregue em: ${dataEntrega}</small></li>`;
-                });
+            if (isAdminOrCampanha) {
+                adminView.classList.remove('d-none');
+                renderAdmin(data);
+            } else if (isDirigenteOrPub) {
+                dirigenteView.classList.remove('d-none');
+                renderDirigente(data);
             } else {
-                listaMapasRecentes.innerHTML = '<li class="list-group-item text-muted text-center">Nenhum mapa entregue recentemente.</li>';
+                adminView.classList.remove('d-none');
+                renderAdmin(data);
             }
-
-            listaHistoricoRecente.innerHTML = '';
-             if (data.historico && data.historico.length > 0) {
-                data.historico.forEach(h => {
-                    const dataDevolucao = new Date(h.data_devolucao + 'T00:00:00').toLocaleDateString('pt-BR');
-                    listaHistoricoRecente.innerHTML += `<li class="list-group-item"><strong>${h.mapa_identificador}</strong> por ${h.dirigente_nome}<br><small class="text-muted">Devolvido em: ${dataDevolucao}</small></li>`;
-                });
-            } else {
-                listaHistoricoRecente.innerHTML = '<li class="list-group-item text-muted text-center">Nenhum histórico de devolução.</li>';
-            }
-        } catch (error) {
-            console.error("Erro ao carregar listas de admin:", error);
-            listaMapasRecentes.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
-            listaHistoricoRecente.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
+        } catch (err) {
+            erroEl.textContent = err.message;
+            erroEl.classList.remove('d-none');
         }
-    };
-    
-    const renderizarMapasAgrupados = (elementoLista) => {
-        elementoLista.innerHTML = '';
-        
-        if (Object.keys(mapasAgrupadosPorDirigente).length === 0) {
-            elementoLista.innerHTML = '<li class="list-group-item text-center text-muted p-3">Nenhum mapa em uso há mais de 30 dias.</li>';
-            return;
+    }
+
+    function renderAdmin(data) {
+        const s = data.stats || {};
+
+        // 1. KPIs
+        document.getElementById('kpi-disponiveis').textContent = s.disponiveis_mapas ?? 0;
+        document.getElementById('kpi-disponiveis-sub').textContent = `+ ${s.disponiveis_predios ?? 0} prédios`;
+
+        const emUsoTotal = (s.em_uso_mapas ?? 0) + (s.em_uso_predios ?? 0);
+        document.getElementById('kpi-em-uso').textContent = emUsoTotal;
+        const atrasadosCount = s.atrasados_30d ?? 0;
+        const emUsoSub = document.getElementById('kpi-em-uso-sub');
+        emUsoSub.textContent = atrasadosCount > 0 ? `${atrasadosCount} acima de 30d` : 'todos dentro do prazo';
+        emUsoSub.className = `dash-kpi-sub ${atrasadosCount > 0 ? 'text-danger fw-semibold' : ''}`;
+
+        document.getElementById('kpi-concluidos').textContent = s.concluidos_30d ?? 0;
+        const delta = s.concluidos_30d_delta ?? 0;
+        const deltaTxt = delta > 0 ? `+${delta} vs. 30d ant.` : (delta < 0 ? `${delta} vs. 30d ant.` : 'estável vs. 30d ant.');
+        document.getElementById('kpi-concluidos-sub').textContent = deltaTxt;
+
+        const prox = s.proximo_agendamento;
+        if (prox) {
+            document.getElementById('kpi-agendamento').textContent = `${formatDataBR(prox.data_agendada)} • ${prox.total_mov} mov.`;
+            document.getElementById('kpi-agendamento-sub').textContent = prox.escopo === 'predio' ? 'Prédios' : 'Mapas';
+        } else {
+            document.getElementById('kpi-agendamento').textContent = 'Sem pendências';
+            document.getElementById('kpi-agendamento-sub').textContent = 'abrir planejamento';
         }
 
-        for (const dirigente in mapasAgrupadosPorDirigente) {
-            const mapas = mapasAgrupadosPorDirigente[dirigente];
-            
-            const listaDeMapasHtml = mapas.map(mapa => 
-                `<li>
-                    <small>
-                        Mapa ${mapa.identificador}: em uso há <strong class="text-danger">${mapa.dias} dias</strong>
-                    </small>
-                 </li>`
-            ).join('');
+        // Atalho para aba Planejamento no Controle
+        const cardAgend = document.getElementById('card-proximo-agendamento');
+        cardAgend.onclick = () => {
+            const targetTab = prox && prox.escopo === 'predio'
+                ? 'controle/planejamento_mapas_predio.html'
+                : 'controle/planejamento_mapas.html';
+            sessionStorage.setItem('jwmaps_controle_tab', targetTab);
+            sessionStorage.setItem('jwmaps_active_page', 'pages/controle.html');
+            window.location.href = 'controle.html';
+        };
 
-            const itemHtml = `
-                <li class="list-group-item">
-                    <strong>${dirigente}</strong> (${mapas.length} mapa${mapas.length > 1 ? 's' : ''})
-                    <ul class="list-unstyled mt-2 mb-0 pl-3" style="padding-left: 15px; border-left: 2px solid #eee;">
-                        ${listaDeMapasHtml}
-                    </ul>
-                </li>
-            `;
-            elementoLista.innerHTML += itemHtml;
-        }
-    };
+        // 2. Atenção & Prazos (>= 30d) agrupados por responsável
+        const listaAtrasados = document.getElementById('lista-atrasados');
+        const atrasados = data.atrasados || [];
+        document.getElementById('badge-total-atrasados').textContent = atrasados.length;
 
-    const carregarMapasAtrasadosAdmin = async (page = 1) => {
-        const listaMapasEmUso = document.getElementById('lista-mapas-em-uso');
-        
-        try {
-            const response = await fetch(`${API_BASE_URL}/mapas_em_uso_api.php?page=${page}&limit=5`);
-            if (!response.ok) throw new Error('API de mapas em uso falhou.');
-            const result = await response.json();
-
-            if (page === 1) {
-                listaMapasEmUso.innerHTML = '';
-            }
-
-            const mapasDaPagina = result.data ||[];
-            
-            const dataServidor = new Date(result.serverDate + 'T00:00:00');
-            const umDiaEmMs = 24 * 60 * 60 * 1000;
-            let encontrouAtrasadoNestaPagina = false;
-
-            mapasDaPagina.forEach(mapa => {
-                if (!mapa.data_entrega) return;
-
-                const dataEntrega = new Date(mapa.data_entrega + 'T00:00:00');
-                const diferencaEmMs = dataServidor.getTime() - dataEntrega.getTime();
-                const diasDeDiferenca = Math.floor(diferencaEmMs / umDiaEmMs);
-
-                if (diasDeDiferenca >= 30) {
-                    encontrouAtrasadoNestaPagina = true;
-                    totalAtrasados++;
-                    // Se o mapa tiver grupo, mostra o nome do grupo, senão o dirigente
-                    const dirigente = mapa.grupo_nome ? `[Grupo] ${mapa.grupo_nome}` : (mapa.dirigente_nome || 'Desconhecido');
-
-                    if (!mapasAgrupadosPorDirigente[dirigente]) {
-                        mapasAgrupadosPorDirigente[dirigente] = [];
-                    }
-
-                    mapasAgrupadosPorDirigente[dirigente].push({
-                        identificador: mapa.identificador,
-                        dias: diasDeDiferenca 
-                    });
-                }
+        if (atrasados.length === 0) {
+            listaAtrasados.innerHTML = '<li class="list-group-item text-center text-muted py-4">Nenhum território acima de 30 dias.</li>';
+        } else {
+            const agrupado = {};
+            atrasados.forEach(item => {
+                const resp = item.responsavel || 'Sem responsável';
+                if (!agrupado[resp]) agrupado[resp] = [];
+                agrupado[resp].push(item);
             });
 
-            if (encontrouAtrasadoNestaPagina || (page === 1 && totalAtrasados === 0)) {
-                renderizarMapasAgrupados(listaMapasEmUso);
-            }
+            listaAtrasados.innerHTML = Object.entries(agrupado).map(([resp, itens]) => {
+                const linhas = itens.map(m => {
+                    const dias = Number(m.dias) || 0;
+                    const pillCls = dias >= 60 ? 'dash-days-danger' : 'dash-days-warn';
+                    const tagEscopo = m.escopo === 'predio' ? '<span class="text-muted small me-1">[Prédio]</span>' : '';
+                    return `
+                        <div class="d-flex justify-content-between align-items-center py-1">
+                            <span class="small">${tagEscopo}${escapeHtml(m.identificador)}</span>
+                            <span class="dash-days-pill ${pillCls}">${dias}d</span>
+                        </div>
+                    `;
+                }).join('');
 
-            if (result.page < result.totalPages) {
-                setTimeout(() => carregarMapasAtrasadosAdmin(result.page + 1), 100);
-            } else {
-                if (totalAtrasados === 0) {
-                    renderizarMapasAgrupados(listaMapasEmUso);
+                return `
+                    <li class="list-group-item px-3 py-2">
+                        <div class="fw-semibold small text-dark mb-1">${escapeHtml(resp)} <span class="text-muted fw-normal">(${itens.length})</span></div>
+                        ${linhas}
+                    </li>
+                `;
+            }).join('');
+        }
+
+        // 3. Pulso do Território (Últimos 6 meses)
+        const pulso = data.pulso_mensal || [];
+        if (pulsoChart) pulsoChart.destroy();
+        const ctx = document.getElementById('chart-pulso-mensal').getContext('2d');
+        pulsoChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: pulso.map(p => p.mes_label),
+                datasets: [{
+                    label: 'Conclusões',
+                    data: pulso.map(p => Number(p.conclusoes)),
+                    backgroundColor: 'rgba(81, 190, 65, 0.75)',
+                    borderRadius: 4,
+                    maxBarThickness: 32
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { display: false } },
+                    y: { beginAtZero: true, ticks: { precision: 0 } }
                 }
             }
+        });
 
-        } catch (error) {
-            console.error("Erro ao carregar mapas atrasados:", error);
-            listaMapasEmUso.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar mapas em uso.</li>';
+        // 4. Últimas 5 Movimentações
+        const listaMovs = document.getElementById('lista-ultimas-movs');
+        const movs = data.ultimas_movimentacoes || [];
+        if (movs.length === 0) {
+            listaMovs.innerHTML = '<div class="small text-muted py-2">Nenhuma movimentação recente.</div>';
+        } else {
+            listaMovs.innerHTML = movs.map(m => {
+                const isEntrega = m.tipo_mov === 'entrega';
+                const icon = isEntrega
+                    ? '<i class="fas fa-arrow-right text-warning me-2"></i>'
+                    : '<i class="fas fa-check text-success me-2"></i>';
+                const acao = isEntrega ? 'Entregue' : 'Devolvido';
+                const resp = m.responsavel ? ` &bull; ${escapeHtml(m.responsavel)}` : '';
+                return `
+                    <div class="dash-mov-line d-flex justify-content-between align-items-center gap-2">
+                        <div class="text-truncate">${icon}<strong>${escapeHtml(m.identificador)}</strong> <span class="text-muted">${acao}${resp}</span></div>
+                        <span class="small text-muted flex-shrink-0">${formatDataBR(m.data_ref)}</span>
+                    </div>
+                `;
+            }).join('');
         }
-    };
+    }
 
-    const mostrarVisaoDirigente = () => {
-        adminView.classList.add('d-none');
-        dirigenteView.classList.remove('d-none');
-        carregarMapasDirigente();
-    };
+    function renderDirigente(data) {
+        const lista = document.getElementById('lista-meus-territorios');
+        const territorios = data.meus_territorios || [];
 
-    const carregarMapasDirigente = async () => {
-        const listaMeusMapas = document.getElementById('lista-meus-mapas');
-        listaMeusMapas.innerHTML = '<li class="list-group-item text-center"><div class="spinner-border spinner-border-sm"></div></li>';
-        
-        try {
-            const response = await fetch(`${API_BASE_URL}/dashboard_api.php`);
-            const data = await response.json();
+        if (territorios.length === 0) {
+            lista.innerHTML = '<li class="list-group-item text-center text-muted py-4">Você não possui mapas ou prédios designados no momento.</li>';
+        } else {
+            lista.innerHTML = territorios.map(t => {
+                const dias = Number(t.dias_comigo) || 0;
+                const pillCls = dias >= 60 ? 'dash-days-danger' : (dias >= 30 ? 'dash-days-warn' : 'bg-light text-dark border');
+                const tag = t.escopo === 'predio'
+                    ? '<span class="badge bg-danger-subtle text-danger me-2">Prédio</span>'
+                    : '<span class="badge bg-success-subtle text-success me-2">Mapa</span>';
+                const grupoInfo = t.grupo_nome ? `<span class="small text-muted ms-1">(${escapeHtml(t.grupo_nome)})</span>` : '';
 
-            listaMeusMapas.innerHTML = '';
-            if (data.meus_mapas && data.meus_mapas.length > 0) {
-                data.meus_mapas.forEach(mapa => {
-                    let corBadge = 'bg-success';
-                    if (mapa.dias_comigo >= 30) corBadge = 'bg-warning';
-                    if (mapa.dias_comigo >= 60) corBadge = 'bg-danger';
-
-                    // Identifica se é do Grupo do dirigente
-                    const nomeExibicao = mapa.grupo_nome ? `Mapa ${mapa.identificador} <span class="badge bg-info text-dark ms-1" style="font-size: 0.7em;">Grupo ${mapa.grupo_nome}</span>` : `Mapa ${mapa.identificador}`;
-
-                    listaMeusMapas.innerHTML += `
-                        <li class="list-group-item d-flex justify-content-between align-items-center">
-                            <span>
-                                <strong>${nomeExibicao}</strong>
-                                <br>
-                                <small class="text-muted">Entregue em: ${new Date(mapa.data_entrega + 'T00:00:00').toLocaleDateString('pt-BR')}</small>
-                            </span>
-                            <span class="badge ${corBadge} rounded-pill">${mapa.dias_comigo} dias comigo</span>
-                        </li>
-                    `;
-                });
-            } else {
-                listaMeusMapas.innerHTML = '<li class="list-group-item text-muted text-center">Você não tem nenhum mapa em mãos no momento.</li>';
-            }
-        } catch (error) {
-            console.error("Erro ao carregar mapas do dirigente:", error);
-            listaMeusMapas.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar seus mapas.</li>';
+                return `
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-3 py-2">
+                        <div>${tag}<strong>${escapeHtml(t.identificador)}</strong>${grupoInfo}</div>
+                        <span class="dash-days-pill ${pillCls}">${dias}d</span>
+                    </li>
+                `;
+            }).join('');
         }
-    };
 
-    initDashboard();
+        const prox = data.proximas_designacoes || [];
+        if (prox.length > 0) {
+            document.getElementById('wrap-proximas-designacoes').classList.remove('d-none');
+            document.getElementById('lista-proximas-designacoes').innerHTML = prox.map(p => `
+                <li class="list-group-item d-flex justify-content-between align-items-center px-3 py-2">
+                    <div>
+                        <span class="badge bg-light text-dark border me-2">${p.escopo === 'predio' ? 'Prédio' : 'Mapa'}</span>
+                        <strong>${escapeHtml(p.identificador || 'Território')}</strong>
+                        ${p.titulo ? `<span class="small text-muted ms-1">&bull; ${escapeHtml(p.titulo)}</span>` : ''}
+                    </div>
+                    <span class="small fw-semibold text-primary">${formatDataBR(p.data_agendada)}</span>
+                </li>
+            `).join('');
+        }
+    }
+
+    carregarDashboard();
 });

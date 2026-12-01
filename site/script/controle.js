@@ -1,6 +1,20 @@
 // site/script/controle.js
 
 const CONTROLE_TAB_STORAGE_KEY = 'jwmaps_controle_tab';
+let controleIsDragging = false;
+
+function setNavbarHidden(hidden) {
+    const tabs = document.getElementById('controleTabs');
+    if (!tabs) return;
+    if (hidden) {
+        const h = tabs.offsetHeight || 48;
+        tabs.style.marginTop = `-${h}px`;
+        tabs.classList.add('navbar-hidden');
+    } else {
+        tabs.style.marginTop = '0px';
+        tabs.classList.remove('navbar-hidden');
+    }
+}
 
 function extractPageFromLink(link) {
     if (!link) return null;
@@ -14,6 +28,9 @@ function extractPageFromLink(link) {
 function loadPage(page, clickedLink) {
     const iframe = document.getElementById('display-frame');
     const links = document.querySelectorAll('#controleTabs .nav-link');
+
+    setNavbarHidden(false);
+    controleIsDragging = false;
 
     // Atualiza o iframe
     if (iframe) {
@@ -36,7 +53,69 @@ function loadPage(page, clickedLink) {
     }
 }
 
+function attachIframeScrollListener(iframe) {
+    try {
+        const win = iframe.contentWindow;
+        const doc = iframe.contentDocument || win.document;
+        if (!win || !doc) return;
+
+        let lastY = win.scrollY || doc.documentElement.scrollTop || 0;
+        let ticking = false;
+
+        const onScroll = () => {
+            if (ticking) return;
+            ticking = true;
+            win.requestAnimationFrame(() => {
+                ticking = false;
+                if (controleIsDragging) return;
+
+                const currentY = win.scrollY || doc.documentElement.scrollTop || doc.body.scrollTop || 0;
+                if (currentY <= 16) {
+                    setNavbarHidden(false);
+                    lastY = currentY;
+                    return;
+                }
+
+                const delta = currentY - lastY;
+                if (Math.abs(delta) < 8) return;
+
+                if (delta > 0 && currentY > 48) {
+                    setNavbarHidden(true);
+                } else if (delta < 0) {
+                    setNavbarHidden(false);
+                }
+                lastY = currentY;
+            });
+        };
+
+        win.addEventListener('scroll', onScroll, { passive: true });
+    } catch (_) {
+        // Ignora caso não seja mesmo domínio
+    }
+}
+
+window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+
+    if (data.type === 'jwmaps-navbar-visibility') {
+        if (controleIsDragging && data.action === 'hide') return;
+        setNavbarHidden(data.action === 'hide');
+    } else if (data.type === 'jwmaps-drag-state') {
+        controleIsDragging = Boolean(data.dragging);
+    }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
+    const iframe = document.getElementById('display-frame');
+    if (iframe) {
+        iframe.addEventListener('load', () => {
+            setNavbarHidden(false);
+            attachIframeScrollListener(iframe);
+        });
+    }
+
     const links = Array.from(document.querySelectorAll('#controleTabs .nav-link'));
     if (links.length === 0) return;
 

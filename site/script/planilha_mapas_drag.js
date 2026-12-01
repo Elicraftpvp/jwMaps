@@ -5,20 +5,11 @@ function inicializarDragAndDrop() {
     // Seleciona tanto os containers de dirigentes quanto os de grupos
     const containersAtribuicao = document.querySelectorAll('.mapas-dirigente-container, .mapas-grupo-container');
 
-    const sortableConfig = {
+    const baseConfig = {
         group: 'mapas_sistema', 
         animation: 150,
         draggable: '.mapa-item',
         ghostClass: 'bg-secondary',
-        
-        // --- OTIMIZAÇÃO DE PERFORMANCE E SCROLL ---
-        forceFallback: true,      
-        fallbackTolerance: 3,     
-        scroll: true,             
-        scrollSensitivity: 150,   
-        scrollSpeed: 40,          
-        bubbleScroll: true,       
-        // ------------------------------------------
 
         onAdd: async function (evt) {
             const item = evt.item;
@@ -55,6 +46,11 @@ function inicializarDragAndDrop() {
                     item.className = 'badge mapa-atribuido-badge mapa-item';
                 }
 
+                if (typeof BoardMobileHelper !== 'undefined') {
+                    BoardMobileHelper.ensureHandleOnBadge(item);
+                    BoardMobileHelper.updateAllCounts(document);
+                }
+
             } catch (error) {
                 console.error("Erro na operação:", error);
                 alert("Erro ao atualizar o mapa. A página será recarregada para garantir a integridade dos dados.");
@@ -62,6 +58,10 @@ function inicializarDragAndDrop() {
             }
         }
     };
+
+    const sortableConfig = (typeof BoardMobileHelper !== 'undefined')
+        ? BoardMobileHelper.getSortableOptions(baseConfig)
+        : baseConfig;
 
     // Inicializa na área de disponíveis
     if (mapasDisponiveisContainer) {

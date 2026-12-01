@@ -149,6 +149,12 @@ body {
     padding: 0 1rem;
     scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
+    transition: margin-top 0.22s ease, opacity 0.18s ease;
+}
+
+.nav-tabs-custom.navbar-hidden {
+    opacity: 0;
+    pointer-events: none;
 }
 
 /* Estilo para cada link (aba) */
@@ -196,6 +202,95 @@ body {
     background-color: #dee2e6;
     margin: 0 0.5rem;
     flex-shrink: 0;
+}
+
+/* Alça de arraste dedicada e cards compactos mobile (9:16) */
+.mapa-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    touch-action: pan-y;
+}
+
+.mapa-item .drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 4px;
+    opacity: 0.6;
+    cursor: grab;
+    touch-action: none;
+}
+
+.mapa-item .drag-handle:active {
+    cursor: grabbing;
+}
+
+.board-disp-sticky {
+    position: sticky;
+    top: 8px;
+    z-index: 20;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12) !important;
+}
+
+.board-disp-sticky #lista-mapas-disponiveis {
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+@media (max-width: 767.98px) {
+    .mapa-item .drag-handle {
+        padding: 3px 6px;
+        opacity: 0.85;
+    }
+
+    .planilha-dirigentes-table thead,
+    .planilha-grupos-table thead {
+        display: none;
+    }
+
+    .planilha-dirigentes-table tbody,
+    .planilha-grupos-table tbody {
+        display: block;
+        padding: 0.5rem;
+    }
+
+    .planilha-dirigentes-table tbody tr,
+    .planilha-grupos-table tbody tr {
+        display: block;
+        border: 1px solid #dee2e6;
+        border-radius: 10px;
+        margin-bottom: 0.65rem;
+        background: #ffffff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        overflow: hidden;
+    }
+
+    .planilha-dirigentes-table tbody tr td:first-child,
+    .planilha-grupos-table tbody tr td:first-child {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100% !important;
+        padding: 0.5rem 0.75rem;
+        background-color: #f8f9fa;
+        border-bottom: 1px solid #eeeeee;
+        font-size: 0.92rem;
+    }
+
+    .planilha-dirigentes-table tbody tr td:last-child,
+    .planilha-grupos-table tbody tr td:last-child {
+        display: block;
+        width: 100% !important;
+        padding: 0.55rem 0.65rem;
+    }
+
+    .mapas-dirigente-container,
+    .mapas-grupo-container {
+        min-height: 44px !important;
+        padding: 4px !important;
+        touch-action: pan-y;
+    }
 }
 
 /* ================================================================== */

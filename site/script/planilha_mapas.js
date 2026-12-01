@@ -39,7 +39,15 @@ async function carregarDadosDaPlanilha() {
         // 3. Renderizar Disponíveis
         renderizarMapasDisponiveis(todosOsMapas, mapasDisponiveisContainer);
 
-        // 4. Inicializar Drag and Drop
+        // 4. Otimização mobile (alças, contadores, busca e disponíveis retrátil)
+        if (typeof BoardMobileHelper !== 'undefined') {
+            BoardMobileHelper.ensureHandlesIn(document);
+            BoardMobileHelper.updateAllCounts(document);
+            BoardMobileHelper.initFilterBar('#board-filter-container');
+            BoardMobileHelper.enhanceDisponiveisCard(document.getElementById('card-mapas-disponiveis'), 'jwmaps_disp_mapas_collapsed');
+        }
+
+        // 5. Inicializar Drag and Drop
         if (typeof inicializarDragAndDrop === 'function') {
             inicializarDragAndDrop();
         }

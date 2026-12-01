@@ -32,6 +32,13 @@ async function carregarDadosDaPlanilha() {
         renderizarTabelaDirigentes(todosOsMapas, todosOsDirigentes, dirigentesBody);
         renderizarMapasDisponiveis(todosOsMapas, mapasDisponiveisContainer);
 
+        if (typeof BoardMobileHelper !== 'undefined') {
+            BoardMobileHelper.ensureHandlesIn(document);
+            BoardMobileHelper.updateAllCounts(document);
+            BoardMobileHelper.initFilterBar('#board-filter-container', { placeholder: 'Buscar dirigente ou prédio...' });
+            BoardMobileHelper.enhanceDisponiveisCard(document.getElementById('card-mapas-disponiveis'), 'jwmaps_disp_predios_collapsed');
+        }
+
         if (typeof inicializarDragAndDrop === 'function') {
             inicializarDragAndDrop();
         }

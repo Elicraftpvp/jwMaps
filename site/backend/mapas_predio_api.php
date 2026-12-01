@@ -27,6 +27,12 @@ $recurso = $_GET['recurso'] ?? null;
 try {
     switch ($method) {
         case 'GET':
+            try {
+                require_once __DIR__ . '/planejamento_helper.php';
+                executarPlanejamentosPendentes($pdo);
+            } catch (Exception $e) {
+                // Fallback silencioso
+            }
             handle_get($pdo, $id, $recurso);
             break;
         case 'POST':

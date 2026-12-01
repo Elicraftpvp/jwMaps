@@ -1,9 +1,16 @@
 // site/script/evolucao_mapas.js
 
 document.addEventListener('DOMContentLoaded', () => {
+    const config = Object.assign({
+        escopo: 'mapa',
+        primaryColor: '#51BE41',
+        primaryRgba: 'rgba(81, 190, 65, 0.75)'
+    }, window.EVOLUCAO_CONFIG || {});
+
     const API_URL = `${API_BASE_URL_CONTROLE}/evolucao_mapas_api.php`;
 
     const state = {
+        escopo: config.escopo,
         data: null,
         charts: {},
         rankMode: 'conclusoes',
@@ -37,6 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function carregarDados() {
         erroEl.classList.add('d-none');
         const params = new URLSearchParams({
+            escopo: state.escopo,
             periodo: periodoEl.value,
             tipo: tipoEl.value,
             regiao: regiaoEl.value,
@@ -113,10 +121,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 labels: rows.map(r => r.mes_label),
                 datasets: [
                     {
-                        label: 'Mapas Concluídos',
+                        label: state.escopo === 'predio' ? 'Prédios Concluídos' : 'Mapas Concluídos',
                         data: rows.map(r => Number(r.conclusoes)),
-                        backgroundColor: 'rgba(81, 190, 65, 0.7)',
-                        borderColor: '#51BE41',
+                        backgroundColor: config.primaryRgba,
+                        borderColor: config.primaryColor,
                         borderWidth: 1,
                         yAxisID: 'y'
                     },
@@ -263,12 +271,16 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (rows.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center p-4 text-muted">Nenhum registro encontrado para os filtros aplicados.</td></tr>';
+            const cols = state.escopo === 'predio' ? 9 : 8;
+            tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center p-4 text-muted">Nenhum registro encontrado para os filtros aplicados.</td></tr>`;
             return;
         }
 
         tbody.innerHTML = rows.map(r => {
             const dataBR = r.ultima_conclusao ? r.ultima_conclusao.split('-').reverse().join('/') : '—';
+            const coberturaTd = state.escopo === 'predio'
+                ? `<td><span class="badge bg-light text-dark border">${r.taxa_cobertura ?? 0}%</span></td>`
+                : '';
             return `
                 <tr>
                     <td class="fw-semibold">${r.identificador}</td>
@@ -278,6 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <td>${r.maior_tempo}d</td>
                     <td>${r.total_pessoas}</td>
                     <td>${r.media_pessoas}</td>
+                    ${coberturaTd}
                     <td>${dataBR}</td>
                 </tr>
             `;

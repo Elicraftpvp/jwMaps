@@ -1,6 +1,7 @@
 <?php
 // site/backend/planejamento_mapas_api.php
 session_start();
+date_default_timezone_set('America/Sao_Paulo');
 
 header('Content-Type: application/json');
 require_once __DIR__ . '/conexao.php';
@@ -21,8 +22,12 @@ try {
     // Fallback automático (lazy execution) caso existam agendamentos vencidos
     executarPlanejamentosPendentes($pdo);
 
+    $hoje = date('Y-m-d');
+
     if ($method === 'GET') {
         $action = $_GET['action'] ?? 'listar';
+        $escopo = (($_GET['escopo'] ?? 'mapa') === 'predio') ? 'predio' : 'mapa';
+        $tabelaAlvo = $escopo === 'predio' ? 'mapas_predio' : 'mapas';
 
         if ($action === 'estado_perfil') {
             $perfilId = isset($_GET['perfil_id']) ? (int)$_GET['perfil_id'] : 0;
@@ -37,14 +42,17 @@ try {
                 throw new Exception('Perfil de planejamento não encontrado.', 404);
             }
 
+            $perfilEscopo = ($perfil['escopo'] ?? 'mapa') === 'predio' ? 'predio' : 'mapa';
+            $tabelaPerfil = $perfilEscopo === 'predio' ? 'mapas_predio' : 'mapas';
+
             $mapasRows = $pdo->query("
                 SELECT m.id, m.identificador, m.tipo, m.regiao, m.dirigente_id, m.grupo_id
-                FROM mapas m
+                FROM {$tabelaPerfil} m
                 ORDER BY CAST(REGEXP_SUBSTR(m.identificador, '[0-9]+') AS UNSIGNED) ASC, m.identificador ASC
             ")->fetchAll(PDO::FETCH_ASSOC);
 
             $estadoBase = ($perfil['status'] === 'pendente')
-                ? calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada'])
+                ? calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada'], $perfilEscopo)
                 : [];
 
             $stmtMovs = $pdo->prepare("SELECT * FROM planejamento_movimentacoes WHERE perfil_id = ?");
@@ -104,10 +112,11 @@ try {
             exit;
         }
 
-        // Padrão: listar todos os perfis com contagem de entregas e devoluções
-        $perfis = $pdo->query("
+        // Padrão: listar todos os perfis do escopo com contagem de entregas e devoluções
+        $stmtPerfis = $pdo->prepare("
             SELECT
                 pp.id,
+                pp.escopo,
                 pp.data_agendada,
                 pp.titulo,
                 pp.status,
@@ -117,17 +126,21 @@ try {
                 COALESCE(SUM(CASE WHEN pm.destino_tipo = 'disponivel' THEN 1 ELSE 0 END), 0) AS total_devolucoes
             FROM planejamento_perfis pp
             LEFT JOIN planejamento_movimentacoes pm ON pm.perfil_id = pp.id
+            WHERE pp.escopo = ?
             GROUP BY pp.id
             ORDER BY pp.data_agendada ASC
-        ")->fetchAll(PDO::FETCH_ASSOC);
+        ");
+        $stmtPerfis->execute([$escopo]);
+        $perfis = $stmtPerfis->fetchAll(PDO::FETCH_ASSOC);
 
-        echo json_encode(['perfis' => $perfis]);
+        echo json_encode(['perfis' => $perfis, 'hoje' => $hoje]);
         exit;
     }
 
     if ($method === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $action = $data['action'] ?? '';
+        $escopo = (($data['escopo'] ?? 'mapa') === 'predio') ? 'predio' : 'mapa';
 
         switch ($action) {
             case 'criar_perfil':
@@ -136,9 +149,12 @@ try {
                 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataAgendada)) {
                     throw new Exception('Data agendada inválida.', 400);
                 }
+                if ($dataAgendada < $hoje) {
+                    throw new Exception('Não é permitido criar agendamentos para datas passadas.', 400);
+                }
 
-                $stmtCheck = $pdo->prepare("SELECT * FROM planejamento_perfis WHERE data_agendada = ?");
-                $stmtCheck->execute([$dataAgendada]);
+                $stmtCheck = $pdo->prepare("SELECT * FROM planejamento_perfis WHERE escopo = ? AND data_agendada = ?");
+                $stmtCheck->execute([$escopo, $dataAgendada]);
                 $existente = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
                 if ($existente) {
@@ -146,8 +162,8 @@ try {
                     break;
                 }
 
-                $stmtIns = $pdo->prepare("INSERT INTO planejamento_perfis (data_agendada, titulo, status) VALUES (?, ?, 'pendente')");
-                $stmtIns->execute([$dataAgendada, $titulo !== '' ? $titulo : null]);
+                $stmtIns = $pdo->prepare("INSERT INTO planejamento_perfis (escopo, data_agendada, titulo, status) VALUES (?, ?, ?, 'pendente')");
+                $stmtIns->execute([$escopo, $dataAgendada, $titulo !== '' ? $titulo : null]);
                 $newId = (int)$pdo->lastInsertId();
 
                 $stmtFetch = $pdo->prepare("SELECT * FROM planejamento_perfis WHERE id = ?");
@@ -159,12 +175,12 @@ try {
                 $perfilId = (int)($data['perfil_id'] ?? 0);
                 if ($perfilId <= 0) throw new Exception('perfil_id inválido.', 400);
 
-                $stmtCheck = $pdo->prepare("SELECT status FROM planejamento_perfis WHERE id = ?");
+                $stmtCheck = $pdo->prepare("SELECT status, data_agendada FROM planejamento_perfis WHERE id = ?");
                 $stmtCheck->execute([$perfilId]);
                 $perfil = $stmtCheck->fetch(PDO::FETCH_ASSOC);
                 if (!$perfil) throw new Exception('Perfil não encontrado.', 404);
                 if ($perfil['status'] === 'executado') {
-                    throw new Exception('Perfis já executados não podem ser excluídos.', 400);
+                    throw new Exception('Agendamentos já executados não podem ser alterados.', 403);
                 }
 
                 $pdo->prepare("DELETE FROM planejamento_perfis WHERE id = ?")->execute([$perfilId]);
@@ -172,6 +188,7 @@ try {
                 break;
 
             case 'salvar_movimentacao':
+            case 'upsert_movimentacao':
                 $perfilId = (int)($data['perfil_id'] ?? 0);
                 $mapaId = (int)($data['mapa_id'] ?? 0);
                 $destinoTipo = $data['destino_tipo'] ?? '';
@@ -200,12 +217,15 @@ try {
                 $stmtPerfil->execute([$perfilId]);
                 $perfil = $stmtPerfil->fetch(PDO::FETCH_ASSOC);
                 if (!$perfil) throw new Exception('Perfil não encontrado.', 404);
-                if ($perfil['status'] !== 'pendente') {
-                    throw new Exception('Este perfil já foi executado e está bloqueado para edição.', 400);
+                if ($perfil['status'] === 'executado') {
+                    throw new Exception('Agendamentos já executados não podem ser alterados.', 403);
+                }
+                if ($perfil['data_agendada'] < $hoje) {
+                    throw new Exception('Não é permitido alterar agendamentos de datas passadas.', 400);
                 }
 
-                // Verifica estado herdado antes deste perfil para remover redundância se voltou ao mesmo dono
-                $estadoBase = calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada']);
+                $perfilEscopo = ($perfil['escopo'] ?? 'mapa') === 'predio' ? 'predio' : 'mapa';
+                $estadoBase = calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada'], $perfilEscopo);
                 $baseDir = $estadoBase[$mapaId]['dirigente_id'] ?? null;
                 $baseGrp = $estadoBase[$mapaId]['grupo_id'] ?? null;
 
@@ -217,13 +237,14 @@ try {
                 } else {
                     $pdo->prepare("
                         INSERT INTO planejamento_movimentacoes
-                            (perfil_id, mapa_id, destino_tipo, destino_dirigente_id, destino_grupo_id)
-                        VALUES (?, ?, ?, ?, ?)
+                            (perfil_id, escopo, mapa_id, destino_tipo, destino_dirigente_id, destino_grupo_id)
+                        VALUES (?, ?, ?, ?, ?, ?)
                         ON DUPLICATE KEY UPDATE
+                            escopo = VALUES(escopo),
                             destino_tipo = VALUES(destino_tipo),
                             destino_dirigente_id = VALUES(destino_dirigente_id),
                             destino_grupo_id = VALUES(destino_grupo_id)
-                    ")->execute([$perfilId, $mapaId, $destinoTipo, $destDir, $destGrp]);
+                    ")->execute([$perfilId, $perfilEscopo, $mapaId, $destinoTipo, $destDir, $destGrp]);
                 }
 
                 $stmtCounts = $pdo->prepare("
@@ -252,11 +273,15 @@ try {
                 $stmtPerfil->execute([$perfilId]);
                 $perfil = $stmtPerfil->fetch(PDO::FETCH_ASSOC);
                 if (!$perfil) throw new Exception('Perfil não encontrado.', 404);
-                if ($perfil['status'] !== 'pendente') {
-                    throw new Exception('Este perfil já foi executado.', 400);
+                if ($perfil['status'] === 'executado') {
+                    throw new Exception('Agendamentos já executados não podem ser alterados.', 403);
+                }
+                if ($perfil['data_agendada'] < $hoje) {
+                    throw new Exception('Não é permitido alterar agendamentos de datas passadas.', 400);
                 }
 
-                $estadoBase = calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada']);
+                $perfilEscopo = ($perfil['escopo'] ?? 'mapa') === 'predio' ? 'predio' : 'mapa';
+                $estadoBase = calcularEstadoBaseAntesDe($pdo, $perfil['data_agendada'], $perfilEscopo);
 
                 $stmtMovs = $pdo->prepare("SELECT mapa_id, destino_tipo, destino_dirigente_id, destino_grupo_id FROM planejamento_movimentacoes WHERE perfil_id = ?");
                 $stmtMovs->execute([$perfilId]);
@@ -270,9 +295,9 @@ try {
 
                 $stmtDelete = $pdo->prepare("DELETE FROM planejamento_movimentacoes WHERE perfil_id = ? AND mapa_id = ?");
                 $stmtUpsert = $pdo->prepare("
-                    INSERT INTO planejamento_movimentacoes (perfil_id, mapa_id, destino_tipo, destino_dirigente_id, destino_grupo_id)
-                    VALUES (?, ?, 'disponivel', NULL, NULL)
-                    ON DUPLICATE KEY UPDATE destino_tipo = 'disponivel', destino_dirigente_id = NULL, destino_grupo_id = NULL
+                    INSERT INTO planejamento_movimentacoes (perfil_id, escopo, mapa_id, destino_tipo, destino_dirigente_id, destino_grupo_id)
+                    VALUES (?, ?, ?, 'disponivel', NULL, NULL)
+                    ON DUPLICATE KEY UPDATE escopo = VALUES(escopo), destino_tipo = 'disponivel', destino_dirigente_id = NULL, destino_grupo_id = NULL
                 ");
 
                 foreach ($estadoBase as $mapaId => $base) {
@@ -293,13 +318,11 @@ try {
                         }
                     }
 
-                    // Se na projeção atual o mapa está ocupado, recolher para disponível
                     if ($projDir !== null || $projGrp !== null) {
                         if ($base['dirigente_id'] === null && $base['grupo_id'] === null) {
-                            // Herdado já era disponível, então basta remover a entrega feita neste mesmo perfil
                             $stmtDelete->execute([$perfilId, $mapaId]);
                         } else {
-                            $stmtUpsert->execute([$perfilId, $mapaId]);
+                            $stmtUpsert->execute([$perfilId, $perfilEscopo, $mapaId]);
                         }
                         $recolhidos++;
                     }
@@ -317,7 +340,7 @@ try {
 
     throw new Exception('Método não permitido.', 405);
 } catch (Exception $e) {
-    if ($pdo->inTransaction()) {
+    if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
     $code = $e->getCode();

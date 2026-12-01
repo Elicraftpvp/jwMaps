@@ -28,6 +28,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 try {
+    $escopo = (($_GET['escopo'] ?? 'mapa') === 'predio') ? 'predio' : 'mapa';
+    $tabelaHist = $escopo === 'predio' ? 'historico_mapas_predio' : 'historico_mapas';
+    $tabelaMapas = $escopo === 'predio' ? 'mapas_predio' : 'mapas';
+
     $periodo = $_GET['periodo'] ?? '6meses';
     $dataInicio = $_GET['data_inicio'] ?? '';
     $dataFim = $_GET['data_fim'] ?? '';
@@ -81,8 +85,8 @@ try {
     $diasExpr = "GREATEST(0, DATEDIFF(h.data_devolucao, h.data_entrega))";
 
     // Opções de filtros
-    $tiposDisponiveis = $pdo->query("SELECT DISTINCT tipo FROM mapas WHERE tipo IS NOT NULL AND tipo <> '' ORDER BY tipo ASC")->fetchAll(PDO::FETCH_COLUMN);
-    $regioesDisponiveis = $pdo->query("SELECT DISTINCT regiao FROM mapas WHERE regiao IS NOT NULL AND regiao <> '' ORDER BY regiao ASC")->fetchAll(PDO::FETCH_COLUMN);
+    $tiposDisponiveis = $pdo->query("SELECT DISTINCT tipo FROM {$tabelaMapas} WHERE tipo IS NOT NULL AND tipo <> '' ORDER BY tipo ASC")->fetchAll(PDO::FETCH_COLUMN);
+    $regioesDisponiveis = $pdo->query("SELECT DISTINCT regiao FROM {$tabelaMapas} WHERE regiao IS NOT NULL AND regiao <> '' ORDER BY regiao ASC")->fetchAll(PDO::FETCH_COLUMN);
 
     // 1. KPIs
     $stmtKpi = $pdo->prepare("
@@ -91,8 +95,8 @@ try {
             COALESCE(ROUND(AVG({$diasExpr}), 1), 0) AS tempo_medio_dias,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS total_pessoas,
             COALESCE(ROUND(AVG(h.pessoas_faladas_total), 1), 0) AS media_pessoas_conclusao
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
     ");
     $stmtKpi->execute($params);
@@ -103,8 +107,8 @@ try {
         SELECT
             COALESCE(u.nome, g.nome, 'Não identificado') AS nome,
             COUNT(*) AS total
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         LEFT JOIN users u ON h.dirigente_id = u.id
         LEFT JOIN grupos g ON h.grupo_id = g.id
         WHERE {$whereSql}
@@ -122,8 +126,8 @@ try {
             DATE_FORMAT(h.data_devolucao, '%m/%Y') AS mes_label,
             COUNT(*) AS conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS pessoas_faladas
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql} AND h.data_devolucao IS NOT NULL
         GROUP BY mes_iso, mes_label
         ORDER BY mes_iso ASC
@@ -138,8 +142,8 @@ try {
             CASE WHEN h.dirigente_id IS NOT NULL THEN 'Dirigente' ELSE 'Grupo' END AS categoria,
             COUNT(*) AS total_conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS total_pessoas
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         LEFT JOIN users u ON h.dirigente_id = u.id
         LEFT JOIN grupos g ON h.grupo_id = g.id
         WHERE {$whereSql}
@@ -153,15 +157,15 @@ try {
     $stmtRankPess->execute($params);
     $rankPorPessoas = $stmtRankPess->fetchAll(PDO::FETCH_ASSOC);
 
-    // 4. Permanência média por mapa
+    // 4. Permanência média por mapa/prédio
     $stmtPerm = $pdo->prepare("
         SELECT
             m.id,
             m.identificador,
             ROUND(AVG({$diasExpr}), 1) AS media_dias,
             COUNT(*) AS total_conclusoes
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
         GROUP BY m.id, m.identificador
         ORDER BY media_dias DESC
@@ -170,7 +174,13 @@ try {
     $stmtPerm->execute($params);
     $permanenciaPorMapa = $stmtPerm->fetchAll(PDO::FETCH_ASSOC);
 
-    // 5. Mapas com mais pessoas faladas (total e média)
+    // Expressão de cobertura para Prédios
+    $coberturaSelect = $escopo === 'predio'
+        ? ", ROUND(LEAST(100, (AVG(h.pessoas_faladas_total) / GREATEST(1, (m.apt_fim - m.apt_inicio + 1) * GREATEST(1, COALESCE(NULLIF((SELECT COUNT(*) FROM blocos b WHERE b.mapa_id = m.id), 0), (m.bloco_fim - m.bloco_inicio + 1))))) * 100), 1) AS taxa_cobertura"
+        : "";
+    $groupExtraPredio = $escopo === 'predio' ? ", m.apt_inicio, m.apt_fim, m.bloco_inicio, m.bloco_fim" : "";
+
+    // 5. Mapas/Prédios com mais pessoas faladas (total, média e cobertura para prédios)
     $sqlTopMapasBase = "
         SELECT
             m.id,
@@ -178,10 +188,11 @@ try {
             COUNT(*) AS total_conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS total_pessoas,
             ROUND(AVG(h.pessoas_faladas_total), 1) AS media_pessoas
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+            {$coberturaSelect}
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
-        GROUP BY m.id, m.identificador
+        GROUP BY m.id, m.identificador {$groupExtraPredio}
     ";
     $stmtTopTotal = $pdo->prepare($sqlTopMapasBase . " ORDER BY total_pessoas DESC LIMIT 15");
     $stmtTopTotal->execute($params);
@@ -197,8 +208,8 @@ try {
             COALESCE(NULLIF(m.regiao, ''), 'Sem região') AS label,
             COUNT(*) AS conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS pessoas_faladas
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
         GROUP BY label
         ORDER BY conclusoes DESC
@@ -211,8 +222,8 @@ try {
             COALESCE(NULLIF(m.tipo, ''), 'Sem tipo') AS label,
             COUNT(*) AS conclusoes,
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS pessoas_faladas
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
         GROUP BY label
         ORDER BY conclusoes DESC
@@ -220,7 +231,7 @@ try {
     $stmtDistTipo->execute($params);
     $distTipo = $stmtDistTipo->fetchAll(PDO::FETCH_ASSOC);
 
-    // 7. Tabela Consolidada por Mapa
+    // 7. Tabela Consolidada
     $stmtTabela = $pdo->prepare("
         SELECT
             m.id,
@@ -234,10 +245,11 @@ try {
             COALESCE(SUM(h.pessoas_faladas_total), 0) AS total_pessoas,
             ROUND(AVG(h.pessoas_faladas_total), 1) AS media_pessoas,
             MAX(h.data_devolucao) AS ultima_conclusao
-        FROM historico_mapas h
-        INNER JOIN mapas m ON h.mapa_id = m.id
+            {$coberturaSelect}
+        FROM {$tabelaHist} h
+        INNER JOIN {$tabelaMapas} m ON h.mapa_id = m.id
         WHERE {$whereSql}
-        GROUP BY m.id, m.identificador, m.tipo, m.regiao
+        GROUP BY m.id, m.identificador, m.tipo, m.regiao {$groupExtraPredio}
         ORDER BY total_conclusoes DESC, m.identificador ASC
     ");
     $stmtTabela->execute($params);

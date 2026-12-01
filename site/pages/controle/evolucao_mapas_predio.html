@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-br" class="h-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evolução dos Prédios</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="../../style/css.css">
+    <style>
+        .kpi-card {
+            border-left: 4px solid #E91E63;
+            transition: transform 0.15s ease;
+        }
+        .kpi-card.kpi-blue { border-left-color: #4190be; }
+        .kpi-card.kpi-amber { border-left-color: #f59e0b; }
+        .kpi-card.kpi-green { border-left-color: #51BE41; }
+        .chart-box {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+        .sortable-th {
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .sortable-th:hover { background-color: #e9ecef; }
+    </style>
+</head>
+<body class="iframe-page">
+
+<div class="container-fluid py-3">
+
+    <!-- Barra de Filtros -->
+    <div class="card shadow-sm mb-3" style="border-top: 4px solid #E91E63;">
+        <div class="card-body py-2 px-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label for="filtro-periodo" class="form-label small fw-semibold mb-1">Período</label>
+                    <select id="filtro-periodo" class="form-select form-select-sm">
+                        <option value="3meses">Últimos 3 meses</option>
+                        <option value="6meses" selected>Últimos 6 meses</option>
+                        <option value="1ano">Último 1 ano</option>
+                        <option value="completo">Completo</option>
+                        <option value="personalizado">Personalizado</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 col-lg-2 d-none" id="wrap-data-inicio">
+                    <label for="filtro-data-inicio" class="form-label small fw-semibold mb-1">De</label>
+                    <input type="date" id="filtro-data-inicio" class="form-control form-control-sm">
+                </div>
+                <div class="col-6 col-md-3 col-lg-2 d-none" id="wrap-data-fim">
+                    <label for="filtro-data-fim" class="form-label small fw-semibold mb-1">Até</label>
+                    <input type="date" id="filtro-data-fim" class="form-control form-control-sm">
+                </div>
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label for="filtro-tipo" class="form-label small fw-semibold mb-1">Tipo</label>
+                    <select id="filtro-tipo" class="form-select form-select-sm">
+                        <option value="todos">Todos</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label for="filtro-regiao" class="form-label small fw-semibold mb-1">Região</label>
+                    <select id="filtro-regiao" class="form-select form-select-sm">
+                        <option value="todos">Todas</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label for="filtro-posse" class="form-label small fw-semibold mb-1">Posse</label>
+                    <select id="filtro-posse" class="form-select form-select-sm">
+                        <option value="todos">Todos</option>
+                        <option value="dirigentes">Dirigentes</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-auto ms-md-auto">
+                    <button type="button" id="btn-aplicar-filtros" class="btn text-white btn-sm w-100" style="background-color: #E91E63;">
+                        <i class="fas fa-filter me-1"></i>Atualizar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="evolucao-erro" class="alert alert-danger d-none"></div>
+
+    <!-- 4 Cards de KPI -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <div class="card shadow-sm kpi-card h-100">
+                <div class="card-body">
+                    <div class="small text-muted fw-semibold text-uppercase">Prédios Concluídos</div>
+                    <div class="fs-3 fw-bold mt-1" id="kpi-concluidos">—</div>
+                    <div class="small text-muted">no período selecionado</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card shadow-sm kpi-card kpi-blue h-100">
+                <div class="card-body">
+                    <div class="small text-muted fw-semibold text-uppercase">Tempo Médio / Prédio</div>
+                    <div class="fs-3 fw-bold mt-1" id="kpi-tempo-medio">—</div>
+                    <div class="small text-muted">dias de permanência</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card shadow-sm kpi-card kpi-amber h-100">
+                <div class="card-body">
+                    <div class="small text-muted fw-semibold text-uppercase">Pessoas / Aptos Falados</div>
+                    <div class="fs-3 fw-bold mt-1" id="kpi-pessoas">—</div>
+                    <div class="small text-muted" id="kpi-pessoas-media">média por conclusão</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card shadow-sm kpi-card kpi-green h-100">
+                <div class="card-body">
+                    <div class="small text-muted fw-semibold text-uppercase">Dirigente Líder</div>
+                    <div class="fs-5 fw-bold mt-1 text-truncate" id="kpi-lider-nome">—</div>
+                    <div class="small text-muted" id="kpi-lider-total">0 conclusões</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gráficos (Chart.js) -->
+    <div class="row g-3 mb-4">
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white">
+                    <h6 class="mb-0 fw-bold" style="color: #E91E63;"><i class="fas fa-chart-area me-2"></i>Evolução Mensal (Prédios x Pessoas Faladas)</h6>
+                </div>
+                <div class="card-body">
+                    <div class="chart-box"><canvas id="chart-evolucao-mensal"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-trophy me-2 text-warning"></i>Ranking de Dirigentes</h6>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-danger active" data-rank-mode="conclusoes">Conclusões</button>
+                        <button type="button" class="btn btn-outline-danger" data-rank-mode="pessoas">Pessoas</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="chart-box"><canvas id="chart-ranking"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-hourglass-half me-2 text-primary"></i>Permanência Média por Prédio (dias)</h6>
+                    <div class="small text-muted">
+                        <span class="badge bg-success">&lt; 30d</span>
+                        <span class="badge bg-warning text-dark">30-60d</span>
+                        <span class="badge bg-danger">&gt; 60d</span>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="chart-box"><canvas id="chart-permanencia"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-building me-2" style="color: #E91E63;"></i>Prédios com Mais Pessoas Faladas</h6>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-primary active" data-pessoas-mode="total">Total</button>
+                        <button type="button" class="btn btn-outline-primary" data-pessoas-mode="media">Média/Saída</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="chart-box"><canvas id="chart-pessoas-mapa"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-chart-pie me-2 text-danger"></i>Distribuição de Conclusões</h6>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-secondary active" data-dist-mode="regiao">Região</button>
+                        <button type="button" class="btn btn-outline-secondary" data-dist-mode="tipo">Tipo</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="chart-box"><canvas id="chart-distribuicao"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabela Consolidada por Prédio -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h6 class="mb-0 fw-bold"><i class="fas fa-table me-2 text-secondary"></i>Tabela Consolidada por Prédio</h6>
+            <small class="text-muted">Clique nos cabeçalhos para ordenar</small>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" id="tabela-consolidada">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="sortable-th" data-sort="identificador">Prédio <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="total_conclusoes">Conclusões <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="menor_tempo">Menor (d) <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="tempo_medio">Média (d) <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="maior_tempo">Maior (d) <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="total_pessoas">Pessoas <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="media_pessoas">Média Pessoas <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="taxa_cobertura">Cobertura Média <i class="fas fa-sort ms-1 text-muted"></i></th>
+                            <th class="sortable-th" data-sort="ultima_conclusao">Última Conclusão <i class="fas fa-sort ms-1 text-muted"></i></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabela-consolidada-body">
+                        <tr><td colspan="9" class="text-center p-4 text-muted">Carregando dados...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    window.EVOLUCAO_CONFIG = {
+        escopo: 'predio',
+        primaryColor: '#E91E63',
+        primaryRgba: 'rgba(233, 30, 99, 0.75)'
+    };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="../../script/common.js"></script>
+<script src="../../script/evolucao_mapas.js"></script>
+</body>
+</html>
